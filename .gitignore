@@ -26,3 +26,7 @@ node_modules/
 # Editor and IDE settings
 .vscode/
 .idea/
+
+# Local agent instructions and session progress notes
+AGENTS.md
+PROGRESS.md
