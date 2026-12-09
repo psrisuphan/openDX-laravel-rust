@@ -4,11 +4,11 @@
 
 openDX is an open-source web application for recording and tracking personal daily expenses. It is designed mobile-first and can be used from any device through a web browser or installed as a Progressive Web App.
 
-This repository builds openDX with [Laravel Rust](https://laravel.com/rust). The original edition, built with Angular and ASP.NET Core, is in [psrisuphan/openDX](https://github.com/psrisuphan/openDX). Both editions share one database, so a user can sign in to either app with the same account and see the same data.
+This repository builds openDX with [Laravel Rust](https://laravel.com/rust). The Angular and ASP.NET Core edition is in [psrisuphan/openDX](https://github.com/psrisuphan/openDX). The shared database remains the planned design for interoperability.
 
-> **Status:** Requirements and design only. No application code yet.
+> **Status:** The Rust application skeleton and local PostgreSQL setup are ready. Expense tracking and account features are planned.
 
-## Features
+## Planned features
 
 - Record, edit, delete and restore expenses, with a 7-day trash
 - Categories, tags, payment methods and receipt photos
@@ -21,10 +21,38 @@ This repository builds openDX with [Laravel Rust](https://laravel.com/rust). The
 
 | Layer | Technology |
 |---|---|
-| Framework | Laravel Rust 0.x (beta), built on Axum and Tokio |
+| Framework | Laravel Rust 0.3.0 (beta), built on Axum and Tokio |
 | Frontend | React with TypeScript, through Inertia |
-| Database | PostgreSQL, shared with the Angular + ASP.NET Core edition |
-| File storage | S3-compatible object storage (receipt photos), shared bucket |
+| Database | PostgreSQL 17 for local development. A shared schema is planned with the Angular + ASP.NET Core edition. |
+| File storage | S3-compatible object storage planned for receipt photos |
+
+## Local development
+
+Install [Rustup](https://rustup.rs/), Node.js 24 LTS, and Docker with Compose. The Rust toolchain is pinned in `rust-toolchain.toml`. Run the following from the project root.
+
+```sh
+cp .env.example .env
+docker compose up -d --wait db
+npm ci
+cargo run -- key:generate
+cargo run -- migrate
+npm run dev
+```
+
+Open [localhost:8000](http://localhost:8000). The health endpoint is [localhost:8000/up](http://localhost:8000/up).
+
+Compose exposes a development-only PostgreSQL instance on `127.0.0.1:55432`. The initial migration creates the framework's cache tables. The scaffold stores local sessions in files until the shared account and session schema is implemented. Use `docker compose stop db` to stop PostgreSQL and retain its data.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+npm run types:check
+npm run check
+npm run build
+```
+
+The bootstrap uses the [official Laravel Rust v0.3.0 starter](https://github.com/laravel/rust/releases/tag/v0.3.0).
 
 ## Documentation
 

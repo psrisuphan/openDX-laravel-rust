@@ -7,6 +7,8 @@ docs/build_pdf.py
 
 # Local environment variables
 .env
+.env.*
+!.env.example
 
 # Rust build output
 /target/
@@ -14,6 +16,12 @@ docs/build_pdf.py
 # Frontend dependencies and build output
 node_modules/
 /public/build/
+/public/hot
+/bootstrap/ssr/
+
+# Runtime files
+/storage/framework/
+*.log
 
 # Editor and IDE settings
 .vscode/
