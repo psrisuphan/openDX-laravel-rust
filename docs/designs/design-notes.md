@@ -3,7 +3,7 @@
 การตัดสินใจเชิง design ของฉบับ Laravel Rust ที่แยกออกมาจาก requirements (SRS LR 1.1)
 เอกสารนี้บอกว่า **จะทำอย่างไร** และ **ทำไม**
 
-Database ใช้ร่วมกับฉบับ Angular + ASP.NET Core ดังนั้น schema และกฎของข้อมูลอ้างอิงเอกสารของฉบับนั้น:
+ทั้งสองฉบับใช้ PostgreSQL ร่วมกัน ตั้งแต่ Phase 1 ให้ Laravel Rust เป็นเจ้าของ migration ของตารางร่วม การตัดสินใจนี้แทนข้อกำหนดเรื่องผู้สร้าง schema ใน SRS LR 1.1 §1.8 และ §6.2 ส่วน contract ของข้อมูลอ้างอิงเอกสารต่อไปนี้
 - [shared-database.md](https://github.com/psrisuphan/openDX/blob/master/docs/designs/shared-database.md): กฎที่ทั้งสองฉบับต้องทำเหมือนกัน
 - [data-model.md](https://github.com/psrisuphan/openDX/blob/master/docs/designs/data-model.md): schema ของทุกตาราง
 
@@ -17,8 +17,8 @@ Database ใช้ร่วมกับฉบับ Angular + ASP.NET Core ด�
 
 | เรื่อง | วิธีทำ |
 |---|---|
-| Migration | ไม่สร้างหรือแก้ตารางร่วมเอง ใช้ schema ที่ฉบับ .NET สร้าง (`dotnet ef database update` หรือ SQL จาก `dotnet ef migrations script --idempotent`) migration ของฝั่งนี้มีได้เฉพาะตารางภายใน เช่น cache |
-| Model | ประกาศ `#[model]` ให้ชื่อ column ตรงกับ data-model.md ใช้ key ชนิด `Uuid` (สร้าง UUID v7 ให้เอง) |
+| Migration | Laravel Rust สร้างและแก้ตารางร่วมด้วย `cargo run -- migrate` หรือ binary รุ่นที่จะ deploy ฉบับ .NET ใช้ EF Core map ตารางชุดเดียวกัน การ deploy รัน migration หนึ่งครั้งก่อนอัปเดตแอป |
+| Model | ใช้ชื่อ column ตาม data-model.md และ UUID v7 จากฝั่งแอป สำหรับ query ที่ต้องใช้ PostgreSQL โดยตรงให้ map ผลลัพธ์ด้วย `db::FromRow` |
 | `effective_at` | อ่านได้อย่างเดียว ห้ามเขียน (generated column) |
 | `normalized_email`, `normalized_name` | เขียนทุกครั้งที่เขียน `email` หรือ `name` ด้วยตัวพิมพ์เล็ก |
 | Concurrency (NFR-09) | ส่งค่า `xmin` ไปกับหน้าแก้ไขเป็น `version` ตอนบันทึกใช้ raw SQL `UPDATE ... WHERE id = $1 AND xmin = $2::xid` ถ้าไม่มีแถวถูกแก้ ให้ส่งกลับเป็นข้อผิดพลาดของฟอร์ม (ไม่ใช้ 409) |
