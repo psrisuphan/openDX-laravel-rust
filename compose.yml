@@ -10,7 +10,7 @@ services:
         volumes:
             - postgres_data:/var/lib/postgresql/data
         healthcheck:
-            test: ['CMD', 'pg_isready', '-U', 'opendx', '-d', 'opendx']
+            test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'opendx', '-d', 'opendx']
             interval: 2s
             timeout: 5s
             retries: 15
