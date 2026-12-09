@@ -1,0 +1,20 @@
+# macOS Finder metadata
+.DS_Store
+
+# Source files used to build the SRS PDF in docs/ (kept locally, not published)
+docs/requirements*.html
+docs/build_pdf.py
+
+# Local environment variables
+.env
+
+# Rust build output
+/target/
+
+# Frontend dependencies and build output
+node_modules/
+/public/build/
+
+# Editor and IDE settings
+.vscode/
+.idea/
