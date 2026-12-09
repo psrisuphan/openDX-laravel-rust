@@ -11,7 +11,7 @@ Database ใช้ร่วมกับฉบับ Angular + ASP.NET Core ด�
 
 - Laravel Rust 0.x (beta) ระบุเวอร์ชันให้แน่นอนใน `Cargo.toml` และ `Cargo.lock` ต้อง commit
 - Rust 1.99 ขึ้นไป, Node.js สำหรับ build frontend (Vite), React + TypeScript ผ่าน Inertia
-- สร้างโปรเจกต์ด้วย `laravel new <ชื่อ> --rust` แล้วรันตอนพัฒนาด้วย `laravel dev`
+- โปรเจกต์ใช้ starter ของ Laravel Rust v0.3.0 ดูการติดตั้งและคำสั่ง `npm run dev` ใน [README](../../README.md#local-development)
 
 ## 2. Database ร่วม: สิ่งที่โค้ดฝั่งนี้ต้องทำ
 
