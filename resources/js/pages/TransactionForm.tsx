@@ -14,6 +14,7 @@ interface Props {
 
 export default function TransactionForm({ timezone, categories, defaults, transaction }: Props) {
     const isEditing = transaction !== null;
+    const noSelectableCategories = categories.length === 0;
     const initial = buildTransactionFormState(transaction, categories, timezone);
 
     const form = useForm({ ...initial, spent_at: '' });
@@ -41,6 +42,15 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                             Reload latest
                         </Link>
                     )}
+                </div>
+            )}
+
+            {noSelectableCategories && (
+                <div role="alert" className="alert-banner mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <span>All categories are hidden. Unhide or add a category before recording an expense.</span>
+                    <Link href="/categories" className="btn">
+                        Manage categories
+                    </Link>
                 </div>
             )}
 
@@ -127,7 +137,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
-                    <button type="submit" className="btn-primary" disabled={form.processing}>
+                    <button type="submit" className="btn-primary" disabled={form.processing || noSelectableCategories}>
                         {isEditing ? 'Save changes' : 'Save expense'}
                     </button>
                     <Link href={cancelHref} className="btn">
