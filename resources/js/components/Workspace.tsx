@@ -1,11 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
-
-const NAV_LINKS = [
-    { href: '/transactions', label: 'Transactions' },
-    { href: '/categories', label: 'Categories' },
-    { href: '/trash', label: 'Trash' },
-];
+import { isCurrentNav, NAV_LINKS } from '../navigation';
 
 export function Workspace({ title, children }: { title: string; children: ReactNode }) {
     const { url } = usePage();
@@ -22,7 +17,7 @@ export function Workspace({ title, children }: { title: string; children: ReactN
                         <Link
                             key={href}
                             href={href}
-                            aria-current={url === href || url.startsWith(`${href}/`) ? 'page' : undefined}
+                            aria-current={isCurrentNav(url, href) ? 'page' : undefined}
                             className="app-nav-link"
                         >
                             {label}
