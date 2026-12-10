@@ -1,7 +1,7 @@
 use laravel::prelude::*;
 
 use crate::demo::require_demo_environment;
-use crate::http::handlers::{categories, welcome};
+use crate::http::handlers::{categories, transactions, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -12,6 +12,14 @@ pub fn routes(route: &mut Router) {
         route.put("/categories/{id}", categories::update);
         route.post("/categories/{id}/hide", categories::hide);
         route.post("/categories/{id}/unhide", categories::unhide);
+
+        route.get("/transactions", transactions::index);
+        route.get("/transactions/create", transactions::create);
+        route.post("/transactions", transactions::store);
+        route.get("/transactions/{id}", transactions::show);
+        route.get("/transactions/{id}/edit", transactions::edit);
+        route.put("/transactions/{id}", transactions::update);
+        route.delete("/transactions/{id}", transactions::destroy);
     });
 
     route.fallback(async || laravel::abort(404));

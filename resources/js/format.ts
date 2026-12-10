@@ -1,0 +1,105 @@
+const thbFormatter = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+});
+
+export function formatThb(amount: string): string {
+    const parsed = Number(amount);
+    if (Number.isNaN(parsed)) {
+        return `฿${amount}`;
+    }
+    return `฿${thbFormatter.format(parsed)}`;
+}
+
+export function formatDateHeading(localDate: string): string {
+    const [year, month, day] = localDate.split('-').map(Number);
+    if (!year || !month || !day) {
+        return localDate;
+    }
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return new Intl.DateTimeFormat(undefined, {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+    }).format(date);
+}
+
+export function formatDateTime(isoUtc: string, timezone: string): string {
+    const date = new Date(isoUtc);
+    if (Number.isNaN(date.getTime())) {
+        return isoUtc;
+    }
+    return new Intl.DateTimeFormat(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: timezone,
+    }).format(date);
+}
+
+export function formatTimeOnly(isoUtc: string, timezone: string): string {
+    const date = new Date(isoUtc);
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+    return new Intl.DateTimeFormat(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: timezone,
+    }).format(date);
+}
+
+export function isoToDateTimeLocal(isoUtc: string, timezone: string): string {
+    const date = new Date(isoUtc);
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).formatToParts(date);
+
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+    return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}
+
+export function nowDateTimeLocal(timezone: string): string {
+    return isoToDateTimeLocal(new Date().toISOString(), timezone);
+}
+
+export function dateTimeLocalToIso(localValue: string, timezone: string): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(localValue.trim());
+    if (!match) {
+        return localValue;
+    }
+    const [, y, m, d, hh, mm] = match;
+    const naiveUtcMs = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), 0);
+    const offsetMinutes = timezoneOffsetMinutes(new Date(naiveUtcMs), timezone);
+    return new Date(naiveUtcMs - offsetMinutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function timezoneOffsetMinutes(date: Date, timezone: string): number {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+    }).formatToParts(date);
+
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
+    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    return Math.round((asUtc - date.getTime()) / 60_000);
+}

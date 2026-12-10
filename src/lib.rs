@@ -7,5 +7,6 @@ pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 mod seeders;
 pub mod testing;
+mod transactions;
 
 pub use app::{configure, create};

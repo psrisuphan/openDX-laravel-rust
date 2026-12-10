@@ -1,7 +1,10 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-const NAV_LINKS = [{ href: '/categories', label: 'Categories' }];
+const NAV_LINKS = [
+    { href: '/transactions', label: 'Transactions' },
+    { href: '/categories', label: 'Categories' },
+];
 
 export function Workspace({ title, children }: { title: string; children: ReactNode }) {
     const { url } = usePage();
@@ -10,7 +13,7 @@ export function Workspace({ title, children }: { title: string; children: ReactN
         <div className="app-shell">
             <Head title={title} />
             <header className="app-header">
-                <Link href="/" className="app-brand">
+                <Link href="/transactions" className="app-brand">
                     openDX
                 </Link>
                 <nav aria-label="Main navigation" className="app-nav">
