@@ -148,3 +148,30 @@ export function buildTransactionPayload(
         note: data.note,
     };
 }
+
+export type TrashPendingAction = { kind: 'single'; item: TrashItem } | { kind: 'empty' } | null;
+
+export interface TrashDialogCopy {
+    title: string;
+    message: string;
+    confirmLabel: string;
+}
+
+export function trashDialogCopy(action: TrashPendingAction, itemCount: number): TrashDialogCopy {
+    if (action?.kind === 'empty') {
+        return {
+            title: 'Empty Trash?',
+            message: `Permanently delete all ${itemCount} item(s) in Trash? This action cannot be undone.`,
+            confirmLabel: 'Empty Trash',
+        };
+    }
+    return {
+        title: 'Delete expense permanently?',
+        message: action ? `Permanently delete "${action.item.title}"? This action cannot be undone.` : '',
+        confirmLabel: 'Delete permanently',
+    };
+}
+
+export function trashActionUrl(action: Exclude<TrashPendingAction, null>): string {
+    return action.kind === 'empty' ? '/trash' : `/trash/${action.item.id}`;
+}

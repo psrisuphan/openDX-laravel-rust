@@ -5,7 +5,13 @@ import { CategoryBadge } from '../components/CategoryBadge';
 import { ConfirmDialog } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
 import { formatDateTime, formatThb } from '../format';
-import { daysRemainingLabel, type TrashItem } from '../transactions';
+import {
+    daysRemainingLabel,
+    trashActionUrl,
+    trashDialogCopy,
+    type TrashItem,
+    type TrashPendingAction,
+} from '../transactions';
 
 interface Props {
     timezone: string;
@@ -13,10 +19,8 @@ interface Props {
     defaults: DefaultCategory[];
 }
 
-type PendingAction = { kind: 'single'; item: TrashItem } | { kind: 'empty' } | null;
-
 export default function Trash({ timezone, items, defaults }: Props) {
-    const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+    const [pendingAction, setPendingAction] = useState<TrashPendingAction>(null);
     const [busy, setBusy] = useState(false);
 
     function restoreItem(id: string) {
@@ -29,8 +33,7 @@ export default function Trash({ timezone, items, defaults }: Props) {
             return;
         }
         setBusy(true);
-        const url = pendingAction.kind === 'empty' ? '/trash' : `/trash/${pendingAction.item.id}`;
-        router.delete(url, {
+        router.delete(trashActionUrl(pendingAction), {
             preserveScroll: true,
             onFinish: () => {
                 setBusy(false);
@@ -39,13 +42,7 @@ export default function Trash({ timezone, items, defaults }: Props) {
         });
     }
 
-    const dialogTitle = pendingAction?.kind === 'empty' ? 'Empty Trash?' : 'Delete expense permanently?';
-    const dialogMessage =
-        pendingAction?.kind === 'empty'
-            ? `Permanently delete all ${items.length} item(s) in Trash? This action cannot be undone.`
-            : pendingAction
-              ? `Permanently delete "${pendingAction.item.title}"? This action cannot be undone.`
-              : '';
+    const dialog = trashDialogCopy(pendingAction, items.length);
 
     return (
         <Workspace title="Trash">
@@ -110,9 +107,9 @@ export default function Trash({ timezone, items, defaults }: Props) {
 
             <ConfirmDialog
                 open={pendingAction !== null}
-                title={dialogTitle}
-                message={dialogMessage}
-                confirmLabel={pendingAction?.kind === 'empty' ? 'Empty Trash' : 'Delete permanently'}
+                title={dialog.title}
+                message={dialog.message}
+                confirmLabel={dialog.confirmLabel}
                 busy={busy}
                 onConfirm={executeConfirmedDelete}
                 onCancel={() => setPendingAction(null)}
