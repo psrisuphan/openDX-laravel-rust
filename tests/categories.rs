@@ -195,3 +195,85 @@ async fn numeric_amount_roundtrip_as_text_works(app: Application) {
         .unwrap();
     assert_eq!(parsed, "1234.50");
 }
+
+#[laravel::test]
+async fn names_matching_default_category_labels_are_rejected(app: Application) {
+    ensure_demo_seeded().await;
+    let default_id = laravel::str::uuid7();
+    db::query!(
+        "INSERT INTO categories (id, user_id, key, icon, color, created_at, updated_at)
+        VALUES ({default_id}, {DEMO_USER_ID}, 'other', 'other', 'slate', now(), now())
+        ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await
+    .unwrap();
+    let other_id: Uuid = db::query!("SELECT id FROM categories WHERE user_id = {DEMO_USER_ID} AND key = 'other'")
+        .scalar()
+        .await
+        .unwrap()
+        .expect("demo user should have the `other` default category");
+    let was_hidden: bool = db::query!("SELECT is_hidden FROM categories WHERE id = {other_id}")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Active default label, any case (FR-VA-06)
+    app.post("/categories")
+        .json(&CategoryPayload {
+            name: "OTHER",
+            icon: "food",
+            color: "amber",
+        })
+        .await
+        .assert_invalid_messages(&[("name", "already uses")]);
+
+    // Thai label of the same default (FR-VA-06)
+    app.post("/categories")
+        .json(&CategoryPayload {
+            name: "อื่น ๆ",
+            icon: "food",
+            color: "amber",
+        })
+        .await
+        .assert_invalid(&["name"]);
+
+    // Hidden default offers the unhide prompt instead (FR-CA-08)
+    db::query!("UPDATE categories SET is_hidden = true WHERE id = {other_id}")
+        .update()
+        .await
+        .unwrap();
+    let hidden_response = app
+        .post("/categories")
+        .json(&CategoryPayload {
+            name: "other",
+            icon: "food",
+            color: "amber",
+        })
+        .await;
+
+    db::query!("UPDATE categories SET is_hidden = {was_hidden} WHERE id = {other_id}")
+        .update()
+        .await
+        .unwrap();
+    hidden_response.assert_invalid_messages(&[("name", "hidden")]);
+
+    // A default category may be renamed to its own label (keeps FR-CA-03 working)
+    let own_label_rename = app
+        .put(format!("/categories/{other_id}"))
+        .json(&CategoryPayload {
+            name: "Other",
+            icon: "other",
+            color: "slate",
+        })
+        .await;
+    db::query!(
+        "UPDATE categories SET key = 'other', name = NULL, normalized_name = NULL, icon = 'other', color = 'slate'
+        WHERE id = {other_id}"
+    )
+    .update()
+    .await
+    .unwrap();
+    own_label_rename.assert_redirect_to("/categories");
+}

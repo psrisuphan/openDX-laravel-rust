@@ -24,6 +24,10 @@ pub async fn save(user_id: Uuid, id: Option<Uuid>, input_name: &str, icon: &str,
         invalid!(name => "Enter a name up to 50 characters.");
     }
 
+    if !name.is_empty() {
+        reject_default_label_conflict(user_id, id, name).await?;
+    }
+
     let result = if let Some(id) = id {
         let Some(category) = repository::find(user_id, id).await? else {
             abort!(404);
@@ -58,4 +62,26 @@ pub async fn set_hidden(user_id: Uuid, id: Uuid, hidden: bool) -> laravel::Resul
         abort!(404);
     }
     Ok(())
+}
+
+/// Default categories store only a `key`, so the unique index on `normalized_name` cannot see
+/// their displayed labels. Reject names that match a default label the user still has (FR-VA-06, FR-CA-08).
+async fn reject_default_label_conflict(user_id: Uuid, editing_id: Option<Uuid>, name: &str) -> laravel::Result<()> {
+    let normalized = name.to_lowercase();
+    let conflict = repository::list(user_id).await?.into_iter().find(|category| {
+        Some(category.id) != editing_id
+            && category
+                .key
+                .as_deref()
+                .and_then(catalog::default_by_key)
+                .is_some_and(|default| default.matches_label(&normalized))
+    });
+
+    match conflict {
+        Some(category) if category.is_hidden => {
+            invalid!(name => "This name belongs to a hidden category. Unhide it below.")
+        }
+        Some(_) => invalid!(name => "A category already uses this name."),
+        None => Ok(()),
+    }
 }

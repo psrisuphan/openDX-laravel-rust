@@ -27,6 +27,17 @@ pub struct DefaultCategory {
     pub color: &'static str,
 }
 
+impl DefaultCategory {
+    /// Compares an already-lowercased name with this category's labels in every UI language.
+    pub fn matches_label(&self, normalized: &str) -> bool {
+        self.en.to_lowercase() == normalized || self.th.to_lowercase() == normalized
+    }
+}
+
+pub fn default_by_key(key: &str) -> Option<&'static DefaultCategory> {
+    DEFAULTS.iter().find(|category| category.key == key)
+}
+
 pub const DEFAULTS: &[DefaultCategory] = &[
     DefaultCategory {
         key: "food",
