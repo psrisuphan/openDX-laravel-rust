@@ -33,7 +33,7 @@
   3. Verify รหัสผ่านด้วยฟังก์ชัน PBKDF2 ที่เขียนเอง (หัวข้อถัดไป)
   4. สำเร็จ: ตั้ง `failed_login_count = 0` แล้วเรียก `auth.login(&user)` ซึ่งออก session ID ใหม่ให้
   5. ไม่สำเร็จ: เพิ่ม `failed_login_count` ครบ 5 ครั้งตั้ง `lockout_end = now + 5 นาที` และตอบข้อความเดียวกันทุกกรณี
-- **Password hash:** module เล็ก ๆ ที่ hash และ verify รูปแบบ ASP.NET Core Identity v3 ด้วย crate `pbkdf2`, `hmac`, `sha2` และ `base64` โดยอ่าน PRF, จำนวนรอบ และความยาว salt จาก header ของค่า hash ไม่ใช้ `hash::make` และ `auth.update_password` เพราะเป็น bcrypt
+- **Password hash:** module เล็ก ๆ ที่ hash และ verify รูปแบบ ASP.NET Core Identity v3 ด้วย RFC 2898 PBKDF2 บน crate `hmac`, `sha1`, `sha2`, `base64`, `subtle` และ `rand` โดยอ่าน PRF, จำนวนรอบ และความยาว salt จาก header ของค่า hash ไม่ใช้ `hash::make` และ `auth.update_password` เพราะเป็น bcrypt และไม่ใช้ `laravel::hash::Password` เพราะจำกัดที่ 72 byte (ต่ำกว่า FR-VA-08)
 - **Session:** `SESSION_DRIVER=database`, `SESSION_LIFETIME=43200` (30 วัน นับจากการใช้งานล่าสุด), `SESSION_SAME_SITE=lax`, `SESSION_SECURE_COOKIE=true` ไม่เปิด remember me
 - **Logout ทุกอุปกรณ์และเปลี่ยนรหัสผ่าน:** ทำกับทั้ง `sessions` และ `refresh_tokens` ตาม [shared-database.md](https://github.com/psrisuphan/openDX/blob/master/docs/designs/shared-database.md) หัวข้อ 2 ไม่พึ่ง fingerprint ของ framework
 - **Rate limiting store:** ใช้ cache แบบ database (memory ใช้ได้เฉพาะตอนพัฒนา)
@@ -70,9 +70,9 @@
 
 ## 8. ต้องตรวจตอนพัฒนา (ยังไม่ได้ยืนยันจากเอกสารของ framework)
 
-| เฟส | เรื่องที่ต้องตรวจ | ถ้าใช้ไม่ได้ |
+| เฟส | เรื่องที่ต้องตรวจ | สถานะ / วิธีแก้ |
 |---|---|---|
-| 1 | Model map `numeric(9,2)` กับชนิด decimal ของ Rust ได้หรือไม่ | อ่านและเขียนผ่าน raw SQL เป็น text |
-| 2 | `User` derive ใช้ column `password_hash` ได้หรือไม่ | ตั้งชื่อ field ผ่าน `#[column("password_hash")]` |
-| 2 | Session store เขียน `user_id` ชนิด `uuid` ได้หรือไม่ และ column ของ `sessions` ตรงกับที่ framework คาดไว้หรือไม่ | แจ้งฉบับ .NET ให้ปรับ migration ของ `sessions` |
+| 1 | Model map `numeric(9,2)` กับชนิด decimal ของ Rust ได้หรือไม่ | ตรวจแล้ว: อ่านและเขียนผ่าน raw SQL เป็น text พร้อมตรวจค่าแบบจำนวนเต็มสตางค์ |
+| 2 | `User` derive ใช้ column `password_hash` ได้หรือไม่ | ตรวจแล้ว: implement `Authenticatable` กับ `laravel::hash::PasswordHash` ตรง ๆ (redacted, ไม่ serialize, ไม่บังคับรูปแบบ bcrypt) และใช้ `Option<String>` ใน input ที่ตั้งชื่อ `password`/`current_password`/`password_confirmation` |
+| 2 | Session store เขียน `user_id` ชนิด `uuid` ได้หรือไม่ และ column ของ `sessions` ตรงกับที่ framework คาดไว้หรือไม่ | ตรวจแล้ว: `DatabaseStore` bind `user_id` เป็น `uuid` ได้ตรง ๆ และ bind `last_activity` เป็น `timestamptz` จึงสร้าง migration `sessions` เองแทน `laravel::session::table!()` |
 | 5 | Model map `text[]` กับ `Vec<String>` ได้หรือไม่ | อ่านและเขียน `tags` ผ่าน raw SQL |
