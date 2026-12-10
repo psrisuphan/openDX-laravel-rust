@@ -1,4 +1,5 @@
-use laravel::{db, str::Uuid};
+use laravel::db::{self, Transaction};
+use laravel::str::Uuid;
 
 use super::{catalog::DefaultCategory, model::Category};
 
@@ -72,9 +73,10 @@ pub async fn set_hidden(user_id: Uuid, id: Uuid, hidden: bool) -> laravel::Resul
     .await
 }
 
-pub async fn seed_default(user_id: Uuid, category: &DefaultCategory) -> laravel::Result<()> {
+pub async fn seed_default(tx: &mut Transaction<'_>, user_id: Uuid, category: &DefaultCategory) -> laravel::Result<()> {
     let id = laravel::str::uuid7();
     db::query!(
+        tx,
         "INSERT INTO categories (id, user_id, key, icon, color, created_at, updated_at)
         VALUES ({id}, {user_id}, {category.key}, {category.key}, {category.color}, now(), now())
         ON CONFLICT DO NOTHING"

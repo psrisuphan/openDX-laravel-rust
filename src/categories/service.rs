@@ -1,12 +1,13 @@
+use laravel::db::Transaction;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 use laravel::{abort, db};
 
 use super::{catalog, repository};
 
-pub async fn seed_defaults(user_id: Uuid) -> laravel::Result<()> {
+pub async fn seed_defaults(tx: &mut Transaction<'_>, user_id: Uuid) -> laravel::Result<()> {
     for category in catalog::DEFAULTS {
-        repository::seed_default(user_id, category).await?;
+        repository::seed_default(tx, user_id, category).await?;
     }
     Ok(())
 }
