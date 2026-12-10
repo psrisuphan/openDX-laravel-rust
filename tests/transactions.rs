@@ -1,9 +1,11 @@
+mod common;
+
 use laravel::db;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use serde::Serialize;
 
-const DEMO_USER_ID: Uuid = Uuid::from_u128(0x019b_0000_0000_7000_8000_0000_0000_0001);
+use common::{cleanup_user, create_test_user};
 
 #[derive(Serialize)]
 struct CreateTransactionPayload<'a> {
@@ -24,56 +26,23 @@ struct UpdateTransactionPayload<'a> {
     note: &'a str,
 }
 
-async fn ensure_demo_and_category() -> Uuid {
-    db::query!(
-        "INSERT INTO users (id, username, email, normalized_email, password_hash, created_at, updated_at)
-        VALUES ({DEMO_USER_ID}, 'demo', 'demo@opendx.invalid', 'demo@opendx.invalid', 'disabled', now(), now())
-        ON CONFLICT (id) DO NOTHING"
-    )
-    .insert()
-    .await
-    .unwrap();
-
-    if let Some(id) =
-        db::query!("SELECT id FROM categories WHERE user_id = {DEMO_USER_ID} AND NOT is_hidden ORDER BY id LIMIT 1")
-            .scalar::<Uuid>()
-            .await
-            .unwrap()
-    {
-        return id;
-    }
-
-    let id = laravel::str::uuid7();
-    db::query!(
-        "INSERT INTO categories (id, user_id, key, icon, color, created_at, updated_at)
-        VALUES ({id}, {DEMO_USER_ID}, 'food', 'food', 'amber', now(), now())
-        ON CONFLICT DO NOTHING"
-    )
-    .insert()
-    .await
-    .unwrap();
-
-    db::query!("SELECT id FROM categories WHERE user_id = {DEMO_USER_ID} AND NOT is_hidden ORDER BY id LIMIT 1")
+async fn first_active_category(user_id: Uuid) -> Uuid {
+    db::query!("SELECT id FROM categories WHERE user_id = {user_id} AND NOT is_hidden ORDER BY id LIMIT 1")
         .scalar::<Uuid>()
         .await
         .unwrap()
-        .expect("demo user must have an active category")
-}
-
-async fn cleanup_transaction(id: Uuid) {
-    db::query!("DELETE FROM transactions WHERE id = {id}")
-        .delete()
-        .await
-        .unwrap();
+        .expect("user must have an active default category")
 }
 
 #[laravel::test]
 async fn transaction_crud_validation_and_optimistic_concurrency(app: Application) {
-    let category_id = ensure_demo_and_category().await;
+    let user = create_test_user("txcrud").await;
+    let category_id = first_active_category(user.id).await;
     let title = "Integration Test Noodle Bowl";
 
     // Invalid inputs rejected (FR-VA-01, FR-VA-02, FR-VA-03)
     app.post("/transactions")
+        .acting_as(&user)
         .json(&CreateTransactionPayload {
             title: "",
             amount: "55.00",
@@ -85,6 +54,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
         .assert_invalid(&["title"]);
 
     app.post("/transactions")
+        .acting_as(&user)
         .json(&CreateTransactionPayload {
             title,
             amount: "0.00",
@@ -96,6 +66,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
         .assert_invalid(&["amount"]);
 
     app.post("/transactions")
+        .acting_as(&user)
         .json(&CreateTransactionPayload {
             title,
             amount: "12.345",
@@ -108,6 +79,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
 
     let long_note = "x".repeat(1001);
     app.post("/transactions")
+        .acting_as(&user)
         .json(&CreateTransactionPayload {
             title,
             amount: "55.00",
@@ -120,6 +92,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
 
     // Create backdated transaction (FR-TX-01, FR-TX-02, FR-TX-03, FR-TX-04)
     app.post("/transactions")
+        .acting_as(&user)
         .json(&CreateTransactionPayload {
             title,
             amount: "85.5",
@@ -131,7 +104,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
         .assert_redirect_to("/transactions");
 
     let tx_id: Uuid = db::query!(
-        "SELECT id FROM transactions WHERE user_id = {DEMO_USER_ID} AND title = {title} ORDER BY created_at DESC LIMIT 1"
+        "SELECT id FROM transactions WHERE user_id = {user.id} AND title = {title} ORDER BY created_at DESC LIMIT 1"
     )
     .scalar()
     .await
@@ -147,11 +120,11 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
     assert_eq!(saved_amount, "85.50");
 
     // List and detail pages render (SCR-03, SCR-06, FR-TX-09)
-    let list_page = app.get("/transactions").await;
+    let list_page = app.get("/transactions").acting_as(&user).await;
     list_page.assert_ok();
     assert!(list_page.text().contains(title));
 
-    let detail_page = app.get(format!("/transactions/{tx_id}")).await;
+    let detail_page = app.get(format!("/transactions/{tx_id}")).acting_as(&user).await;
     detail_page.assert_ok();
     assert!(detail_page.text().contains("Extra crispy pork"));
 
@@ -164,6 +137,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
 
     // Update with current version succeeds (FR-TX-05)
     app.put(format!("/transactions/{tx_id}"))
+        .acting_as(&user)
         .json(&UpdateTransactionPayload {
             version: &initial_version,
             title: "Integration Test Boat Noodles",
@@ -178,6 +152,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
     // Updating again with the STALE xmin version fails with validation error, NOT HTTP 409 (NFR-09)
     let stale_response = app
         .put(format!("/transactions/{tx_id}"))
+        .acting_as(&user)
         .json(&UpdateTransactionPayload {
             version: &initial_version,
             title: "Stale Overwrite Attempt",
@@ -192,6 +167,7 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
 
     // A version outside the xid range is a validation error, not a database cast failure (NFR-09)
     app.put(format!("/transactions/{tx_id}"))
+        .acting_as(&user)
         .json(&UpdateTransactionPayload {
             version: "99999999999",
             title: "Out Of Range Version",
@@ -203,12 +179,13 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
         .await
         .assert_invalid(&["version"]);
 
-    cleanup_transaction(tx_id).await;
+    cleanup_user(user.id).await;
 }
 
 #[laravel::test]
 async fn impossible_spent_at_values_are_validation_errors(app: Application) {
-    let category_id = ensure_demo_and_category().await;
+    let user = create_test_user("txdate").await;
+    let category_id = first_active_category(user.id).await;
 
     for spent_at in [
         "2026-02-31T10:00:00Z",
@@ -217,6 +194,7 @@ async fn impossible_spent_at_values_are_validation_errors(app: Application) {
         "2026-12-08T05:30:00+99:99",
     ] {
         app.post("/transactions")
+            .acting_as(&user)
             .json(&CreateTransactionPayload {
                 title: "Impossible Date Check",
                 amount: "10.00",
@@ -228,12 +206,13 @@ async fn impossible_spent_at_values_are_validation_errors(app: Application) {
             .assert_invalid(&["spent_at"]);
     }
 
-    let leaked: i64 = db::query!(
-        "SELECT count(*) FROM transactions WHERE user_id = {DEMO_USER_ID} AND title = 'Impossible Date Check'"
-    )
-    .scalar()
-    .await
-    .unwrap()
-    .unwrap();
+    let leaked: i64 =
+        db::query!("SELECT count(*) FROM transactions WHERE user_id = {user.id} AND title = 'Impossible Date Check'")
+            .scalar()
+            .await
+            .unwrap()
+            .unwrap();
     assert_eq!(leaked, 0);
+
+    cleanup_user(user.id).await;
 }

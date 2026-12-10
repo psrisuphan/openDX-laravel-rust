@@ -1,9 +1,10 @@
+mod common;
+
 use laravel::db;
-use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use serde::Serialize;
 
-const DEMO_USER_ID: Uuid = Uuid::from_u128(0x019b_0000_0000_7000_8000_0000_0000_0001);
+use common::{cleanup_user, create_test_user};
 
 #[derive(Serialize)]
 struct CreateTransactionPayload<'a> {
@@ -14,20 +15,9 @@ struct CreateTransactionPayload<'a> {
     note: &'a str,
 }
 
-async fn ensure_demo_user() {
-    db::query!(
-        "INSERT INTO users (id, username, email, normalized_email, password_hash, created_at, updated_at)
-        VALUES ({DEMO_USER_ID}, 'demo', 'demo@opendx.invalid', 'demo@opendx.invalid', 'disabled', now(), now())
-        ON CONFLICT (id) DO NOTHING"
-    )
-    .insert()
-    .await
-    .unwrap();
-}
-
 #[laravel::test]
 async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Application) {
-    ensure_demo_user().await;
+    let user = create_test_user("trash").await;
 
     // Create a temporary category we can safely hide (FR-TR-02, BR-08)
     let temp_cat_id = laravel::str::uuid7();
@@ -35,7 +25,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
     let temp_cat_norm = temp_cat_name.to_lowercase();
     db::query!(
         "INSERT INTO categories (id, user_id, name, normalized_name, icon, color, created_at, updated_at)
-        VALUES ({temp_cat_id}, {DEMO_USER_ID}, {temp_cat_name}, {temp_cat_norm}, 'other', 'slate', now(), now())"
+        VALUES ({temp_cat_id}, {user.id}, {temp_cat_name}, {temp_cat_norm}, 'other', 'slate', now(), now())"
     )
     .insert()
     .await
@@ -46,7 +36,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
     let tx_title = "Trash Restore Test Item";
     db::query!(
         "INSERT INTO transactions (id, user_id, category_id, title, amount, spent_at, created_at, updated_at)
-        VALUES ({tx_id}, {DEMO_USER_ID}, {temp_cat_id}, {tx_title}, 120.00, now(), now(), now())"
+        VALUES ({tx_id}, {user.id}, {temp_cat_id}, {tx_title}, 120.00, now(), now(), now())"
     )
     .insert()
     .await
@@ -56,7 +46,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
     let expired_id = laravel::str::uuid7();
     db::query!(
         "INSERT INTO transactions (id, user_id, category_id, title, amount, spent_at, deleted_at, created_at, updated_at)
-        VALUES ({expired_id}, {DEMO_USER_ID}, {temp_cat_id}, 'Expired Trash Item', 45.00, now() - interval '9 days', now() - interval '8 days', now() - interval '9 days', now() - interval '8 days')"
+        VALUES ({expired_id}, {user.id}, {temp_cat_id}, 'Expired Trash Item', 45.00, now() - interval '9 days', now() - interval '8 days', now() - interval '9 days', now() - interval '8 days')"
     )
     .insert()
     .await
@@ -64,6 +54,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
 
     // Soft delete active transaction (FR-TX-06)
     app.delete(format!("/transactions/{tx_id}"))
+        .acting_as(&user)
         .await
         .assert_redirect_to("/transactions");
 
@@ -75,6 +66,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
 
     // Creating a NEW transaction with a hidden category must be rejected (BR-08)
     app.post("/transactions")
+        .acting_as(&user)
         .json(&CreateTransactionPayload {
             title: "Should Fail Hidden Cat",
             amount: "10.00",
@@ -86,7 +78,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
         .assert_invalid(&["category_id"]);
 
     // Opening /trash lazily purges expired_id and keeps tx_id (FR-TX-07, FR-TX-08, BR-06)
-    let trash_page = app.get("/trash").await;
+    let trash_page = app.get("/trash").acting_as(&user).await;
     trash_page.assert_ok();
     assert!(trash_page.text().contains(tx_title));
     assert!(!trash_page.text().contains("Expired Trash Item"));
@@ -100,6 +92,7 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
 
     // Restore tx_id even though its category is hidden (FR-TR-02)
     app.post(format!("/trash/{tx_id}/restore"))
+        .acting_as(&user)
         .await
         .assert_redirect_to("/trash");
 
@@ -113,9 +106,13 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
 
     // Soft delete again, then permanently delete single item (FR-TR-01)
     app.delete(format!("/transactions/{tx_id}"))
+        .acting_as(&user)
         .await
         .assert_redirect_to("/transactions");
-    app.delete(format!("/trash/{tx_id}")).await.assert_redirect_to("/trash");
+    app.delete(format!("/trash/{tx_id}"))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/trash");
 
     let permanently_gone: bool = db::query!("SELECT NOT EXISTS (SELECT 1 FROM transactions WHERE id = {tx_id})")
         .scalar()
@@ -124,9 +121,5 @@ async fn trash_soft_delete_restore_with_hidden_category_and_lazy_purge(app: Appl
         .unwrap();
     assert!(permanently_gone);
 
-    // Cleanup temp category
-    db::query!("DELETE FROM categories WHERE id = {temp_cat_id}")
-        .delete()
-        .await
-        .unwrap();
+    cleanup_user(user.id).await;
 }

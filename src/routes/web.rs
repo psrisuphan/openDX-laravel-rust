@@ -2,8 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::demo::require_demo_environment;
-use crate::http::handlers::{auth, categories, transactions, trash};
+use crate::http::handlers::{account, auth, categories, transactions, trash};
 
 pub fn routes(route: &mut Router) {
     route.get("/", auth::home);
@@ -19,9 +18,12 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(Authenticate).group(|route| {
         route.post("/logout", auth::logout);
-    });
 
-    route.middleware(require_demo_environment).group(|route| {
+        route.get("/account", account::show);
+        route.put("/account/password", account::update_password);
+        route.post("/account/logout-all", account::logout_all);
+        route.delete("/account", account::destroy);
+
         route.get("/categories", categories::index);
         route.post("/categories", categories::store);
         route.put("/categories/{id}", categories::update);
