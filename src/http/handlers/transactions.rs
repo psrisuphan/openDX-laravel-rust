@@ -27,6 +27,7 @@ pub struct UpdateTransactionInput {
     note: Option<String>,
 }
 
+#[laravel::auth::page(home)]
 pub async fn index() -> laravel::Result<Page> {
     let data = service::list_active(USER_ID).await?;
     Ok(inertia::render(

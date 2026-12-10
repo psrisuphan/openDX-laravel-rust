@@ -1,10 +1,25 @@
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::demo::require_demo_environment;
-use crate::http::handlers::{categories, transactions, trash, welcome};
+use crate::http::handlers::{auth, categories, transactions, trash};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", welcome::show);
+    route.get("/", auth::home);
+
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", auth::show_login);
+        route
+            .post("/login", auth::login)
+            .middleware(Throttle::per_minute(10).bucket("login"));
+        route.get("/register", auth::show_register);
+        route.post("/register", auth::register);
+    });
+
+    route.middleware(Authenticate).group(|route| {
+        route.post("/logout", auth::logout);
+    });
 
     route.middleware(require_demo_environment).group(|route| {
         route.get("/categories", categories::index);
