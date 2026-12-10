@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 const NAV_LINKS = [
     { href: '/transactions', label: 'Transactions' },
     { href: '/categories', label: 'Categories' },
+    { href: '/trash', label: 'Trash' },
 ];
 
 export function Workspace({ title, children }: { title: string; children: ReactNode }) {
