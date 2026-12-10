@@ -83,8 +83,13 @@ export function dateTimeLocalToIso(localValue: string, timezone: string): string
     }
     const [, y, m, d, hh, mm] = match;
     const naiveUtcMs = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), 0);
-    const offsetMinutes = timezoneOffsetMinutes(new Date(naiveUtcMs), timezone);
-    return new Date(naiveUtcMs - offsetMinutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    // The offset at the naive instant can differ from the offset at the real instant near a DST
+    // transition, so re-sample it at the first guess and correct once.
+    const firstOffset = timezoneOffsetMinutes(new Date(naiveUtcMs), timezone);
+    const firstGuessMs = naiveUtcMs - firstOffset * 60_000;
+    const actualOffset = timezoneOffsetMinutes(new Date(firstGuessMs), timezone);
+    const utcMs = actualOffset === firstOffset ? firstGuessMs : naiveUtcMs - actualOffset * 60_000;
+    return new Date(utcMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function timezoneOffsetMinutes(date: Date, timezone: string): number {

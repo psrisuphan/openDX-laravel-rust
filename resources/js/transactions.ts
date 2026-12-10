@@ -1,5 +1,5 @@
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
-import { isoToDateTimeLocal, nowDateTimeLocal } from './format';
+import { dateTimeLocalToIso, isoToDateTimeLocal, nowDateTimeLocal } from './format';
 
 export interface TransactionCategoryRef {
     category_id: string;
@@ -117,4 +117,34 @@ export function buildTransactionFormState(
 
 export function daysRemainingLabel(days: number): string {
     return days === 1 ? '1 day left' : `${days} days left`;
+}
+
+export interface TransactionPayload {
+    version: string;
+    title: string;
+    amount: string;
+    category_id: string;
+    spent_at: string;
+    note: string;
+}
+
+/**
+ * Builds the request body. The datetime-local input has minute precision, so when the user did not
+ * touch it while editing, the original `spent_at` is sent back to keep its seconds.
+ */
+export function buildTransactionPayload(
+    data: TransactionFormState,
+    initial: TransactionFormState,
+    transaction: TransactionDetail | null,
+    timezone: string,
+): TransactionPayload {
+    const spentAtUnchanged = transaction !== null && data.spent_at_local === initial.spent_at_local;
+    return {
+        version: data.version,
+        title: data.title,
+        amount: data.amount,
+        category_id: data.category_id,
+        spent_at: spentAtUnchanged ? transaction.spent_at : dateTimeLocalToIso(data.spent_at_local, timezone),
+        note: data.note,
+    };
 }

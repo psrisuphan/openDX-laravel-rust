@@ -3,8 +3,7 @@ import type { FormEvent } from 'react';
 import { categoryLabel, type Category, type DefaultCategory } from '../categories';
 import { FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
-import { dateTimeLocalToIso } from '../format';
-import { buildTransactionFormState, type TransactionDetail } from '../transactions';
+import { buildTransactionFormState, buildTransactionPayload, type TransactionDetail } from '../transactions';
 
 interface Props {
     timezone: string;
@@ -17,26 +16,11 @@ export default function TransactionForm({ timezone, categories, defaults, transa
     const isEditing = transaction !== null;
     const initial = buildTransactionFormState(transaction, categories, timezone);
 
-    const form = useForm({
-        version: initial.version,
-        title: initial.title,
-        amount: initial.amount,
-        category_id: initial.category_id,
-        spent_at_local: initial.spent_at_local,
-        spent_at: '',
-        note: initial.note,
-    });
+    const form = useForm({ ...initial, spent_at: '' });
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        form.transform((data) => ({
-            version: data.version,
-            title: data.title,
-            amount: data.amount,
-            category_id: data.category_id,
-            spent_at: dateTimeLocalToIso(data.spent_at_local, timezone),
-            note: data.note,
-        }));
+        form.transform((data) => buildTransactionPayload(data, initial, transaction, timezone));
 
         if (isEditing) {
             form.put(`/transactions/${transaction.id}`, { preserveScroll: true });
