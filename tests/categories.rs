@@ -66,6 +66,16 @@ async fn unknown_category_returns_not_found(app: Application) {
         })
         .await
         .assert_not_found();
+
+    // A name that matches a default label must not mask the 404 for an unknown id
+    app.put(format!("/categories/{missing_id}"))
+        .json(&CategoryPayload {
+            name: "Other",
+            icon: "food",
+            color: "amber",
+        })
+        .await
+        .assert_not_found();
 }
 
 #[laravel::test]

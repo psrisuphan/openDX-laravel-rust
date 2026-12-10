@@ -24,24 +24,29 @@ pub async fn save(user_id: Uuid, id: Option<Uuid>, input_name: &str, icon: &str,
         invalid!(name => "Enter a name up to 50 characters.");
     }
 
+    // Resolve the edited category first so an unknown id is a 404, not a name error.
+    let editing = match id {
+        Some(id) => match repository::find(user_id, id).await? {
+            Some(category) => Some(category),
+            None => abort!(404),
+        },
+        None => None,
+    };
+
+    let keeps_default_label = editing.as_ref().is_some_and(|category| category.key.is_some());
+    if name.is_empty() && !keeps_default_label {
+        invalid!(name => "Enter a category name.");
+    }
     if !name.is_empty() {
         reject_default_label_conflict(user_id, id, name).await?;
     }
 
-    let result = if let Some(id) = id {
-        let Some(category) = repository::find(user_id, id).await? else {
-            abort!(404);
-        };
-        if name.is_empty() && category.key.is_none() {
-            invalid!(name => "Enter a category name.");
+    let result = match id {
+        Some(id) => {
+            let renamed = (!name.is_empty()).then_some(name);
+            repository::update(user_id, id, renamed, icon, color).await.map(|_| ())
         }
-        let renamed = (!name.is_empty()).then_some(name);
-        repository::update(user_id, id, renamed, icon, color).await.map(|_| ())
-    } else {
-        if name.is_empty() {
-            invalid!(name => "Enter a category name.");
-        }
-        repository::create(user_id, name, &name.to_lowercase(), icon, color).await
+        None => repository::create(user_id, name, &name.to_lowercase(), icon, color).await,
     };
 
     if let Err(error) = &result
