@@ -190,5 +190,50 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
     stale_response.assert_invalid(&["version"]);
     assert_ne!(stale_response.status(), 409);
 
+    // A version outside the xid range is a validation error, not a database cast failure (NFR-09)
+    app.put(format!("/transactions/{tx_id}"))
+        .json(&UpdateTransactionPayload {
+            version: "99999999999",
+            title: "Out Of Range Version",
+            amount: "99.00",
+            category_id: category_id.to_string(),
+            spent_at: "2026-12-08T06:00:00Z",
+            note: "",
+        })
+        .await
+        .assert_invalid(&["version"]);
+
     cleanup_transaction(tx_id).await;
+}
+
+#[laravel::test]
+async fn impossible_spent_at_values_are_validation_errors(app: Application) {
+    let category_id = ensure_demo_and_category().await;
+
+    for spent_at in [
+        "2026-02-31T10:00:00Z",
+        "2026-04-31T10:00:00Z",
+        "0000-01-01T00:00:00Z",
+        "2026-12-08T05:30:00+99:99",
+    ] {
+        app.post("/transactions")
+            .json(&CreateTransactionPayload {
+                title: "Impossible Date Check",
+                amount: "10.00",
+                category_id: category_id.to_string(),
+                spent_at,
+                note: "",
+            })
+            .await
+            .assert_invalid(&["spent_at"]);
+    }
+
+    let leaked: i64 = db::query!(
+        "SELECT count(*) FROM transactions WHERE user_id = {DEMO_USER_ID} AND title = 'Impossible Date Check'"
+    )
+    .scalar()
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(leaked, 0);
 }

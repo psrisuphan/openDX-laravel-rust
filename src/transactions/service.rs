@@ -7,7 +7,7 @@ use crate::categories;
 use super::{
     amount,
     model::{DailyTotal, TransactionDetail, TransactionListItem, TrashItem},
-    repository,
+    repository, timestamp,
 };
 
 pub struct ValidatedTransaction {
@@ -78,7 +78,7 @@ pub async fn update(
     };
 
     let version = version.trim();
-    if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) {
+    if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) || version.parse::<u32>().is_err() {
         invalid!(version => "This transaction was modified elsewhere. Reload the page and try again.");
     }
 
@@ -187,7 +187,7 @@ async fn validate(
     }
 
     let spent_at = raw_spent_at.trim();
-    if !is_valid_iso_timestamp(spent_at) {
+    if !timestamp::is_valid(spent_at) {
         invalid!(spent_at => "Enter a valid date and time.");
     }
 
@@ -205,57 +205,4 @@ async fn validate(
         spent_at: spent_at.to_owned(),
         note: note.map(ToOwned::to_owned),
     })
-}
-
-fn is_valid_iso_timestamp(value: &str) -> bool {
-    // Accepts ISO-8601 UTC or offset timestamps like `2026-12-09T14:30:00Z` or `2026-12-09T21:30:00+07:00`
-    let bytes = value.as_bytes();
-    if bytes.len() < 20 {
-        return false;
-    }
-    let date_ok = bytes[0..4].iter().all(u8::is_ascii_digit)
-        && bytes[4] == b'-'
-        && bytes[5..7].iter().all(u8::is_ascii_digit)
-        && bytes[7] == b'-'
-        && bytes[8..10].iter().all(u8::is_ascii_digit)
-        && (bytes[10] == b'T' || bytes[10] == b' ')
-        && bytes[11..13].iter().all(u8::is_ascii_digit)
-        && bytes[13] == b':'
-        && bytes[14..16].iter().all(u8::is_ascii_digit)
-        && bytes[16] == b':'
-        && bytes[17..19].iter().all(u8::is_ascii_digit);
-    if !date_ok {
-        return false;
-    }
-
-    let month: u32 = value[5..7].parse().unwrap_or(0);
-    let day: u32 = value[8..10].parse().unwrap_or(0);
-    let hour: u32 = value[11..13].parse().unwrap_or(99);
-    let minute: u32 = value[14..16].parse().unwrap_or(99);
-    let second: u32 = value[17..19].parse().unwrap_or(99);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
-        return false;
-    }
-
-    let rest = &value[19..];
-    let rest = if let Some(after_dot) = rest.strip_prefix('.') {
-        let digits = after_dot.bytes().take_while(u8::is_ascii_digit).count();
-        if digits == 0 {
-            return false;
-        }
-        &after_dot[digits..]
-    } else {
-        rest
-    };
-
-    if rest == "Z" || rest == "z" {
-        return true;
-    }
-
-    let rb = rest.as_bytes();
-    rb.len() == 6
-        && (rb[0] == b'+' || rb[0] == b'-')
-        && rb[1..3].iter().all(u8::is_ascii_digit)
-        && rb[3] == b':'
-        && rb[4..6].iter().all(u8::is_ascii_digit)
 }
