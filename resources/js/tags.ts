@@ -1,0 +1,66 @@
+export const MAX_TAGS = 10;
+export const MAX_TAG_CHARS = 50;
+export const MAX_PAYMENT_METHOD_CHARS = 50;
+
+export interface TagMutationResult {
+    tags: string[];
+    error: string | null;
+}
+
+export function unicodeCharCount(value: string): number {
+    return Array.from(value).length;
+}
+
+export function tagsEqualIgnoreCase(a: string, b: string | null | undefined): boolean {
+    if (!b) {
+        return false;
+    }
+    return a.toLowerCase() === b.toLowerCase();
+}
+
+export function addTag(tags: string[], rawInput: string): TagMutationResult {
+    const trimmed = rawInput.trim();
+    if (trimmed.length === 0) {
+        return { tags, error: 'Enter a tag before adding.' };
+    }
+    if (unicodeCharCount(trimmed) > MAX_TAG_CHARS) {
+        return { tags, error: `Each tag must be up to ${MAX_TAG_CHARS} characters.` };
+    }
+    if (tags.some((existing) => tagsEqualIgnoreCase(existing, trimmed))) {
+        return { tags, error: 'Duplicate tags are not allowed.' };
+    }
+    if (tags.length >= MAX_TAGS) {
+        return { tags, error: `You can add up to ${MAX_TAGS} tags.` };
+    }
+    return { tags: [...tags, trimmed], error: null };
+}
+
+/**
+ * Commits any pending text typed in the tag input before submitting the form so users do not lose
+ * a tag they forgot to press Enter on. Blank input leaves `tags` unchanged.
+ */
+export function commitPendingTag(tags: string[], pendingInput: string): TagMutationResult {
+    if (pendingInput.trim().length === 0) {
+        return { tags, error: null };
+    }
+    return addTag(tags, pendingInput);
+}
+
+export function removeTag(tags: string[], index: number): string[] {
+    return tags.filter((_, currentIndex) => currentIndex !== index);
+}
+
+export function shouldAddTagOnKey(event: {
+    key: string;
+    isComposing?: boolean;
+    nativeEvent?: { isComposing?: boolean };
+}): boolean {
+    if (event.isComposing || event.nativeEvent?.isComposing) {
+        return false;
+    }
+    return event.key === 'Enter' || event.key === ',';
+}
+
+export function toggleTagFilter(activeTag: string | null, clickedTag: string): string | null {
+    return tagsEqualIgnoreCase(clickedTag, activeTag) ? null : clickedTag;
+}

@@ -83,6 +83,11 @@ export function isoToDateTimeLocal(isoUtc: string, timezone: string): string {
     return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
 }
 
+export function isoToLocalDate(isoUtc: string, timezone: string): string {
+    const localDateTime = isoToDateTimeLocal(isoUtc, timezone);
+    return localDateTime ? localDateTime.slice(0, 10) : '';
+}
+
 export function nowDateTimeLocal(timezone: string): string {
     return isoToDateTimeLocal(new Date().toISOString(), timezone);
 }

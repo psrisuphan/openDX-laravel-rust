@@ -1,7 +1,8 @@
 import type { TransactionAttachment } from './attachments';
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
-import { dateTimeLocalToIso, isoToDateTimeLocal, nowDateTimeLocal } from './format';
+import { dateTimeLocalToIso, isoToDateTimeLocal, isoToLocalDate, nowDateTimeLocal } from './format';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
+import { unicodeCharCount } from './tags';
 
 export const MIN_SEARCH_CHARS = 3;
 export const MAX_SEARCH_CHARS = 100;
@@ -12,8 +13,10 @@ export const TRANSACTIONS_RELOAD_PROPS = [
     'filters',
     'searchQuery',
     'isSearching',
+    'activeTag',
     'filterError',
     'searchError',
+    'tagError',
 ];
 
 export interface CursorPaginator<T> {
@@ -40,6 +43,8 @@ export interface TransactionListItem extends TransactionCategoryRef {
     title: string;
     amount: string;
     note: string | null;
+    payment_method: string | null;
+    tags: string[];
     spent_at: string;
     effective_at: string;
     local_date: string;
@@ -52,6 +57,8 @@ export interface TransactionDetail extends TransactionCategoryRef {
     title: string;
     amount: string;
     note: string | null;
+    payment_method: string | null;
+    tags: string[];
     spent_at: string;
     effective_at: string;
     created_at: string;
@@ -83,6 +90,8 @@ export interface TransactionFormState {
     category_id: string;
     spent_at_local: string;
     note: string;
+    payment_method: string;
+    tags: string[];
     attachment: File | null;
     remove_attachment: boolean;
 }
@@ -108,10 +117,6 @@ export function groupTransactionsByDay(transactions: TransactionListItem[]): Tra
     }
 
     return groups;
-}
-
-function unicodeCharCount(value: string): number {
-    return Array.from(value).length;
 }
 
 export function searchValidationHint(raw: string): string | null {
@@ -151,38 +156,85 @@ export function shouldReloadOnClear(isSearching: boolean, searchQuery: string, s
     return isSearching || searchQuery.length > 0 || searchError !== null;
 }
 
-export function dayTotalLabel(isSearching: boolean): string {
-    return isSearching ? 'Matching day total' : 'Day total';
+export function dayTotalLabel(isSearching: boolean, activeTag: string | null): string {
+    return isSearching || activeTag !== null ? 'Matching day total' : 'Day total';
 }
 
 export function buildTransactionsReloadParams(
     period: PeriodQueryParams,
     rawSearch: string,
+    activeTag: string | null,
 ): Record<string, string | undefined> {
     const trimmed = rawSearch.trim();
+    const trimmedTag = activeTag?.trim() ?? '';
     return {
         ...buildPeriodQueryParams(period),
         q: trimmed.length > 0 ? trimmed : undefined,
+        tag: trimmedTag.length > 0 ? trimmedTag : undefined,
         cursor: undefined,
     };
 }
 
-export function transactionsCountLabel(count: number, isSearching: boolean): string {
+/**
+ * Builds the `/transactions` link for a tag on SCR-06, preserving the transaction's local month so
+ * clicking a tag on an older expense does not land on an empty current month (FR-RP-07).
+ */
+export function tagFilterHref(tag: string, spentAt: string, timezone: string): string {
+    const params = new URLSearchParams();
+    const localDate = isoToLocalDate(spentAt, timezone);
+    if (localDate) {
+        params.set('period', 'month');
+        params.set('date', localDate);
+    }
+    params.set('tag', tag);
+    return `/transactions?${params.toString()}`;
+}
+
+export function transactionsCountLabel(count: number, isFiltered: boolean): string {
     const noun = count === 1 ? 'expense' : 'expenses';
-    return isSearching ? `${count} matching ${noun}` : `${count} ${noun}`;
+    return isFiltered ? `${count} matching ${noun}` : `${count} ${noun}`;
 }
 
-export function transactionsSummaryHeading(isSearching: boolean, searchQuery: string, periodLabel: string): string {
-    return isSearching ? `Matching expenses across all dates for "${searchQuery}"` : `Paid total (${periodLabel})`;
+export function transactionsSummaryHeading(
+    isSearching: boolean,
+    searchQuery: string,
+    activeTag: string | null,
+    periodLabel: string,
+): string {
+    if (isSearching && activeTag) {
+        return `Matching expenses across all dates for "${searchQuery}" with tag #${activeTag}`;
+    }
+    if (isSearching) {
+        return `Matching expenses across all dates for "${searchQuery}"`;
+    }
+    if (activeTag) {
+        return `Paid total (${periodLabel}) · Tag #${activeTag}`;
+    }
+    return `Paid total (${periodLabel})`;
 }
 
-export function transactionsSummarySubtext(count: number, isSearching: boolean): string {
-    const base = transactionsCountLabel(count, isSearching);
-    return isSearching ? `${base} · Daily headers show matching totals for each day` : base;
+export function transactionsSummarySubtext(count: number, isSearching: boolean, activeTag: string | null): string {
+    const isFiltered = isSearching || activeTag !== null;
+    const base = transactionsCountLabel(count, isFiltered);
+    return isFiltered ? `${base} · Daily headers show matching totals for each day` : base;
 }
 
-export function transactionsEmptyMessage(isSearching: boolean, searchQuery: string, periodLabel: string): string {
-    return isSearching ? `No expenses matched "${searchQuery}".` : `No paid expenses recorded in ${periodLabel}.`;
+export function transactionsEmptyMessage(
+    isSearching: boolean,
+    searchQuery: string,
+    activeTag: string | null,
+    periodLabel: string,
+): string {
+    if (isSearching && activeTag) {
+        return `No expenses matched "${searchQuery}" with tag #${activeTag}.`;
+    }
+    if (isSearching) {
+        return `No expenses matched "${searchQuery}".`;
+    }
+    if (activeTag) {
+        return `No paid expenses tagged #${activeTag} in ${periodLabel}.`;
+    }
+    return `No paid expenses recorded in ${periodLabel}.`;
 }
 
 export function buildTransactionFormState(
@@ -198,6 +250,8 @@ export function buildTransactionFormState(
             category_id: transaction.category_id,
             spent_at_local: isoToDateTimeLocal(transaction.spent_at, timezone),
             note: transaction.note ?? '',
+            payment_method: transaction.payment_method ?? '',
+            tags: [...transaction.tags],
             attachment: null,
             remove_attachment: false,
         };
@@ -210,6 +264,8 @@ export function buildTransactionFormState(
         category_id: categories[0]?.id ?? '',
         spent_at_local: nowDateTimeLocal(timezone),
         note: '',
+        payment_method: '',
+        tags: [],
         attachment: null,
         remove_attachment: false,
     };
@@ -235,6 +291,8 @@ export interface TransactionPayload {
     category_id: string;
     spent_at: string;
     note: string;
+    payment_method: string;
+    tags: string[];
     remove_attachment: boolean;
     attachment?: File;
 }
@@ -249,6 +307,7 @@ export function buildTransactionPayload(
     initial: TransactionFormState,
     transaction: TransactionDetail | null,
     timezone: string,
+    tagsOverride?: string[],
 ): TransactionPayload {
     const spentAtUnchanged = transaction !== null && data.spent_at_local === initial.spent_at_local;
     const payload: TransactionPayload = {
@@ -258,6 +317,8 @@ export function buildTransactionPayload(
         category_id: data.category_id,
         spent_at: spentAtUnchanged ? transaction.spent_at : dateTimeLocalToIso(data.spent_at_local, timezone),
         note: data.note,
+        payment_method: data.payment_method,
+        tags: tagsOverride ?? data.tags,
         remove_attachment: data.attachment === null && data.remove_attachment,
     };
     if (data.attachment !== null) {
