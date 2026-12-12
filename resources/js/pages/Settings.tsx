@@ -3,12 +3,20 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
 import { detectDeviceTimezone, SETTINGS_HUB_LINKS, supportedTimezones } from '../settings';
+import { THEME_OPTIONS, useTheme, type ThemePreference } from '../theme';
+
+const THEME_LABELS: Record<ThemePreference, string> = {
+    system: 'System',
+    light: 'Light',
+    dark: 'Dark',
+};
 
 interface Props {
     timezone: string;
 }
 
 export default function Settings({ timezone }: Props) {
+    const { preference: themePreference, setPreference: setThemePreference } = useTheme();
     const [deviceTimezone] = useState<string | null>(() => detectDeviceTimezone());
     const timezoneOptions = useMemo(() => supportedTimezones(timezone), [timezone]);
 
@@ -34,6 +42,26 @@ export default function Settings({ timezone }: Props) {
     return (
         <Workspace title="Settings">
             <div className="space-y-8">
+                <section className="card space-y-4">
+                    <h2 className="section-title mb-0">Theme</h2>
+                    <p className="muted-text">
+                        Stored on this device only. System follows your operating system appearance automatically.
+                    </p>
+                    <div className="filter-tabs" role="group" aria-label="Theme">
+                        {THEME_OPTIONS.map((option) => (
+                            <button
+                                key={option}
+                                type="button"
+                                className="filter-tab"
+                                aria-pressed={themePreference === option}
+                                onClick={() => setThemePreference(option)}
+                            >
+                                {THEME_LABELS[option]}
+                            </button>
+                        ))}
+                    </div>
+                </section>
+
                 <section className="card space-y-4">
                     <h2 className="section-title mb-0">Timezone</h2>
                     <p className="muted-text">

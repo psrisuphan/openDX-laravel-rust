@@ -1,6 +1,7 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 import { flushPrefetchAfterMutations } from './navigation';
+import { initThemeSync } from './theme';
 
 void createInertiaApp({
     serverHead: true,
@@ -10,6 +11,7 @@ void createInertiaApp({
 });
 
 if (typeof document !== 'undefined') {
+    initThemeSync();
     flushPrefetchAfterMutations();
 }
 
