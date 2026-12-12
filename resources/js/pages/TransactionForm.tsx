@@ -1,6 +1,6 @@
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
-import { useAttachmentField } from '../attachments';
+import { handleUploadTooLarge, useAttachmentField } from '../attachments';
 import { categoryLabel, selectableCategories, type Category, type DefaultCategory } from '../categories';
 import { AttachmentField } from '../components/AttachmentField';
 import { FieldError } from '../components/FormControls';
@@ -48,11 +48,16 @@ export default function TransactionForm({ timezone, categories, defaults, transa
             return;
         }
         form.transform((data) => buildTransactionPayload(data, initial, transaction, timezone));
+        const submitOptions = {
+            preserveScroll: true,
+            onHttpException: (response: { status: number }) =>
+                handleUploadTooLarge(response, (message) => form.setError('attachment', message)),
+        };
 
         if (isEditing) {
-            form.put(`/transactions/${transaction.id}`, { preserveScroll: true });
+            form.put(`/transactions/${transaction.id}`, submitOptions);
         } else {
-            form.post('/transactions', { preserveScroll: true });
+            form.post('/transactions', submitOptions);
         }
     }
 

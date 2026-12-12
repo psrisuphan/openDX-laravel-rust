@@ -12,6 +12,25 @@ const ACCEPTED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif
 const HEIC_MIME_TYPES = new Set(['image/heic', 'image/heif']);
 const HEIC_EXTENSIONS = new Set(['heic', 'heif']);
 
+/** Shown when the server rejects the request body before validation (HTTP 413 from LimitUploads). */
+export const UPLOAD_TOO_LARGE_MESSAGE = 'Attachment must not exceed 2 MB.';
+
+/**
+ * `onHttpException` handler for transaction form submits. A body over the route's upload limit is
+ * rejected with a plain 413 page before Inertia validation runs, which Inertia would otherwise show in
+ * an error dialog. Show it under the attachment field instead and stop Inertia's default handling.
+ */
+export function handleUploadTooLarge(
+    response: { status: number },
+    setAttachmentError: (message: string) => void,
+): false | undefined {
+    if (response.status !== 413) {
+        return undefined;
+    }
+    setAttachmentError(UPLOAD_TOO_LARGE_MESSAGE);
+    return false;
+}
+
 export interface TransactionAttachment {
     id: string;
     url: string;
