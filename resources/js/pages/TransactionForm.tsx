@@ -47,6 +47,11 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         attachmentController.clientError !== null || localPaymentMethodHint !== null,
     );
 
+    function handleTagsChange(nextTags: string[]) {
+        form.setData('tags', nextTags);
+        form.clearErrors('tags');
+    }
+
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!canSubmit) {
@@ -185,10 +190,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                 <TagsInput
                     tags={form.data.tags}
                     pendingTag={pendingTag}
-                    onChange={(nextTags) => {
-                        form.setData('tags', nextTags);
-                        form.clearErrors('tags');
-                    }}
+                    onChange={handleTagsChange}
                     onPendingTagChange={setPendingTag}
                     clientError={tagClientError}
                     onClientErrorChange={setTagClientError}

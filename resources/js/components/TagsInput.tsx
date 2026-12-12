@@ -84,7 +84,7 @@ export function TagsInput({
                 </button>
             </div>
             <p className="muted-text">
-                {tags.length}/{MAX_TAGS} tags · press Enter, comma, or Add tag.
+                {tags.length}/{MAX_TAGS} tags · press Enter or Add tag.
             </p>
             <FieldError message={displayedError ?? undefined} />
 

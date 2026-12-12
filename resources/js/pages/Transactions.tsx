@@ -14,7 +14,7 @@ import {
     type PeriodQueryParams,
     type PeriodTotals,
 } from '../reports';
-import { tagsEqualIgnoreCase, toggleTagFilter } from '../tags';
+import { tagChipState, toggleTagFilter } from '../tags';
 import {
     buildTransactionsReloadParams,
     canClearSearch,
@@ -257,25 +257,24 @@ export default function Transactions({
                                                 </span>
                                             </Link>
                                             {item.tags.length > 0 && (
-                                                <div className="flex flex-wrap gap-2" aria-label="Transaction tags">
+                                                <ul className="flex flex-wrap gap-2" aria-label="Transaction tags">
                                                     {item.tags.map((tag) => {
-                                                        const isSelected = tagsEqualIgnoreCase(tag, activeTag);
+                                                        const chip = tagChipState(tag, activeTag);
                                                         return (
-                                                            <button
-                                                                key={tag}
-                                                                type="button"
-                                                                className={
-                                                                    isSelected ? 'tag-chip tag-chip-active' : 'tag-chip'
-                                                                }
-                                                                aria-pressed={isSelected}
-                                                                disabled={reloading}
-                                                                onClick={() => handleTagClick(tag)}
-                                                            >
-                                                                #{tag}
-                                                            </button>
+                                                            <li key={tag}>
+                                                                <button
+                                                                    type="button"
+                                                                    className={chip.className}
+                                                                    aria-pressed={chip.isSelected}
+                                                                    disabled={reloading}
+                                                                    onClick={() => handleTagClick(tag)}
+                                                                >
+                                                                    #{tag}
+                                                                </button>
+                                                            </li>
                                                         );
                                                     })}
-                                                </div>
+                                                </ul>
                                             )}
                                         </li>
                                     ))}

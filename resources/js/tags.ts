@@ -58,7 +58,15 @@ export function shouldAddTagOnKey(event: {
     if (event.isComposing || event.nativeEvent?.isComposing) {
         return false;
     }
-    return event.key === 'Enter' || event.key === ',';
+    return event.key === 'Enter';
+}
+
+export function tagChipState(tag: string, activeTag: string | null): { isSelected: boolean; className: string } {
+    const isSelected = tagsEqualIgnoreCase(tag, activeTag);
+    return {
+        isSelected,
+        className: isSelected ? 'tag-chip tag-chip-active' : 'tag-chip',
+    };
 }
 
 export function toggleTagFilter(activeTag: string | null, clickedTag: string): string | null {
