@@ -15,6 +15,9 @@ pub struct TransactionListRow {
     pub title: String,
     pub amount: String,
     pub note: Option<String>,
+    pub payment_method: Option<String>,
+    #[db(json)]
+    pub tags: Vec<String>,
     pub spent_at: String,
     pub effective_at: String,
     pub local_date: String,
@@ -38,6 +41,8 @@ impl TransactionListRow {
             title: self.title,
             amount: self.amount,
             note: self.note,
+            payment_method: self.payment_method,
+            tags: self.tags,
             spent_at: self.spent_at,
             effective_at: self.effective_at,
             local_date: self.local_date,
@@ -59,6 +64,8 @@ pub struct TransactionListItem {
     pub title: String,
     pub amount: String,
     pub note: Option<String>,
+    pub payment_method: Option<String>,
+    pub tags: Vec<String>,
     pub spent_at: String,
     pub effective_at: String,
     pub local_date: String,
@@ -85,6 +92,9 @@ pub struct TransactionDetailRow {
     pub title: String,
     pub amount: String,
     pub note: Option<String>,
+    pub payment_method: Option<String>,
+    #[db(json)]
+    pub tags: Vec<String>,
     pub spent_at: String,
     pub effective_at: String,
     pub created_at: String,
@@ -105,6 +115,8 @@ impl TransactionDetailRow {
             title: self.title,
             amount: self.amount,
             note: self.note,
+            payment_method: self.payment_method,
+            tags: self.tags,
             spent_at: self.spent_at,
             effective_at: self.effective_at,
             created_at: self.created_at,
@@ -127,6 +139,8 @@ pub struct TransactionDetail {
     pub title: String,
     pub amount: String,
     pub note: Option<String>,
+    pub payment_method: Option<String>,
+    pub tags: Vec<String>,
     pub spent_at: String,
     pub effective_at: String,
     pub created_at: String,
@@ -139,6 +153,17 @@ pub struct TransactionDetail {
     pub category_icon: String,
     pub category_color: String,
     pub category_is_hidden: bool,
+}
+
+/// Validated write fields ready for persistence in `transactions`.
+pub struct ValidatedTransaction {
+    pub title: String,
+    pub amount: String,
+    pub category_id: Uuid,
+    pub spent_at: String,
+    pub note: Option<String>,
+    pub payment_method: Option<String>,
+    pub tags: Vec<String>,
 }
 
 /// Transaction ID + optional attachment key locked prior to a Trash hard-delete.

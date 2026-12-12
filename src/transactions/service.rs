@@ -17,10 +17,10 @@ use crate::{attachments, categories};
 
 use super::{
     amount,
-    model::{TransactionDetail, TransactionListItem, TrashItem},
+    model::{TransactionDetail, TransactionListItem, TrashItem, ValidatedTransaction},
     repository,
-    search::{self, SearchState},
-    timestamp,
+    search::{self, SearchState, TagFilterState},
+    tags, timestamp,
 };
 
 const VERSION_CONFLICT_MESSAGE: &str = "This transaction was modified elsewhere. Reload the page and try again.";
@@ -36,12 +36,14 @@ struct UploadedAttachment {
     height: i32,
 }
 
-pub struct ValidatedTransaction {
-    pub title: String,
-    pub amount: String,
-    pub category_id: Uuid,
-    pub spent_at: String,
-    pub note: Option<String>,
+pub struct TransactionWriteInput<'a> {
+    pub title: &'a str,
+    pub amount: &'a str,
+    pub category_id: &'a str,
+    pub spent_at: &'a str,
+    pub note: Option<&'a str>,
+    pub payment_method: Option<&'a str>,
+    pub tags: &'a [String],
 }
 
 pub struct TransactionsListContext {
@@ -52,6 +54,8 @@ pub struct TransactionsListContext {
     pub search_query: String,
     pub active_search: Option<String>,
     pub search_error: Option<String>,
+    pub active_tag: Option<String>,
+    pub tag_error: Option<String>,
 }
 
 /// The user's IANA timezone for every date-rendering page. `users.timezone` is shared with the
@@ -66,6 +70,7 @@ pub async fn resolve_list_context(
     user_id: Uuid,
     period_input: PeriodQueryInput<'_>,
     raw_search: Option<&str>,
+    raw_tag: Option<&str>,
 ) -> laravel::Result<TransactionsListContext> {
     let timezone = user_timezone(user_id).await?;
     let resolved_period = period::resolve(period_input, &timezone)?;
@@ -75,6 +80,12 @@ pub async fn resolve_list_context(
         SearchState::Empty => (None, None),
         SearchState::Active(term) => (Some(term), None),
         SearchState::Invalid(message) => (None, Some(message.to_owned())),
+    };
+
+    let (active_tag, tag_error) = match search::parse_tag_filter(raw_tag) {
+        TagFilterState::Empty => (None, None),
+        TagFilterState::Active(tag) => (Some(tag), None),
+        TagFilterState::Invalid(message) => (None, Some(message.to_owned())),
     };
 
     // FR-RP-09: active search ignores the date filter, so hide period errors while searching.
@@ -92,6 +103,8 @@ pub async fn resolve_list_context(
         search_query,
         active_search,
         search_error,
+        active_tag,
+        tag_error,
     })
 }
 
@@ -100,10 +113,11 @@ pub async fn list_page(
     timezone: &str,
     range: &DateRange,
     active_search: Option<&str>,
+    active_tag: Option<&str>,
 ) -> laravel::Result<CursorPaginator<TransactionListItem>> {
     let page = match active_search {
-        Some(term) => repository::list_page_search(user_id, timezone, term).await?,
-        None => repository::list_page_in_range(user_id, timezone, range).await?,
+        Some(term) => repository::list_page_search(user_id, timezone, term, active_tag).await?,
+        None => repository::list_page_in_range(user_id, timezone, range, active_tag).await?,
     };
 
     if page.items().is_empty() {
@@ -129,7 +143,7 @@ pub async fn list_page(
     }
 
     let daily_totals: HashMap<String, String> =
-        repository::daily_totals_for_days(user_id, timezone, &day_windows, active_search)
+        repository::daily_totals_for_days(user_id, timezone, &day_windows, active_search, active_tag)
             .await?
             .into_iter()
             .map(|entry| (entry.local_date, entry.total))
@@ -142,10 +156,11 @@ pub async fn list_totals(
     user_id: Uuid,
     range: &DateRange,
     active_search: Option<&str>,
+    active_tag: Option<&str>,
 ) -> laravel::Result<PeriodTotals> {
     match active_search {
-        Some(term) => reports::service::search_totals(user_id, term).await,
-        None => reports::service::period_totals(user_id, range).await,
+        Some(term) => reports::service::search_totals(user_id, term, active_tag).await,
+        None => reports::service::period_totals(user_id, range, active_tag).await,
     }
 }
 
@@ -186,14 +201,10 @@ async fn save_attachment_row(
 
 pub async fn create(
     user_id: Uuid,
-    title: &str,
-    raw_amount: &str,
-    raw_category_id: &str,
-    spent_at: &str,
-    note: Option<&str>,
+    input: &TransactionWriteInput<'_>,
     attachment: Option<&UploadedFile>,
 ) -> laravel::Result<Uuid> {
-    let valid = validate(user_id, title, raw_amount, raw_category_id, spent_at, note, None).await?;
+    let valid = validate(user_id, input, None).await?;
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
         None => None,
@@ -213,15 +224,7 @@ pub async fn create(
     };
 
     let result = db::transaction(async |_tx| {
-        let tx_id = repository::create(
-            user_id,
-            valid.category_id,
-            &valid.title,
-            &valid.amount,
-            valid.note.as_deref(),
-            &valid.spent_at,
-        )
-        .await?;
+        let tx_id = repository::create(user_id, &valid).await?;
 
         if let Some(ref uploaded) = uploaded {
             save_attachment_row(user_id, tx_id, uploaded).await?;
@@ -241,16 +244,11 @@ pub async fn create(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn update(
     user_id: Uuid,
     id: Uuid,
     version: &str,
-    title: &str,
-    raw_amount: &str,
-    raw_category_id: &str,
-    spent_at: &str,
-    note: Option<&str>,
+    input: &TransactionWriteInput<'_>,
     attachment: Option<&UploadedFile>,
     remove_attachment: bool,
 ) -> laravel::Result<()> {
@@ -263,16 +261,7 @@ pub async fn update(
         invalid!(version => VERSION_CONFLICT_MESSAGE);
     }
 
-    let valid = validate(
-        user_id,
-        title,
-        raw_amount,
-        raw_category_id,
-        spent_at,
-        note,
-        Some(existing.category_id),
-    )
-    .await?;
+    let valid = validate(user_id, input, Some(existing.category_id)).await?;
 
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
@@ -298,17 +287,7 @@ pub async fn update(
     };
 
     let outcome = db::transaction(async |_tx| {
-        let updated = repository::update_with_version(
-            user_id,
-            id,
-            version,
-            valid.category_id,
-            &valid.title,
-            &valid.amount,
-            valid.note.as_deref(),
-            &valid.spent_at,
-        )
-        .await?;
+        let updated = repository::update_with_version(user_id, id, version, &valid).await?;
 
         if updated == 0 {
             return Ok(UpdateTxOutcome::Conflict);
@@ -404,14 +383,10 @@ pub async fn empty_trash(user_id: Uuid) -> laravel::Result<()> {
 
 async fn validate(
     user_id: Uuid,
-    raw_title: &str,
-    raw_amount: &str,
-    raw_category_id: &str,
-    raw_spent_at: &str,
-    raw_note: Option<&str>,
+    input: &TransactionWriteInput<'_>,
     current_category_id: Option<Uuid>,
 ) -> laravel::Result<ValidatedTransaction> {
-    let title = raw_title.trim();
+    let title = input.title.trim();
     let title_len = title.chars().count();
     if title_len == 0 {
         invalid!(title => "Enter a title.");
@@ -420,12 +395,12 @@ async fn validate(
         invalid!(title => "Enter a title up to 100 characters.");
     }
 
-    let amount = match amount::parse_canonical(raw_amount) {
+    let amount = match amount::parse_canonical(input.amount) {
         Ok(canonical) => canonical,
         Err(message) => invalid!(amount => message),
     };
 
-    let Ok(category_id) = Uuid::parse_str(raw_category_id.trim()) else {
+    let Ok(category_id) = Uuid::parse_str(input.category_id.trim()) else {
         invalid!(category_id => "Choose a valid category.");
     };
 
@@ -438,17 +413,27 @@ async fn validate(
         invalid!(category_id => "Choose an active category.");
     }
 
-    let spent_at = raw_spent_at.trim();
+    let spent_at = input.spent_at.trim();
     if !timestamp::is_valid(spent_at) {
         invalid!(spent_at => "Enter a valid date and time.");
     }
 
-    let note = raw_note.map(str::trim).filter(|n| !n.is_empty());
+    let note = input.note.map(str::trim).filter(|n| !n.is_empty());
     if let Some(note_text) = note
         && note_text.chars().count() > 1000
     {
         invalid!(note => "Enter a note up to 1,000 characters.");
     }
+
+    let payment_method = match tags::validate_payment_method(input.payment_method) {
+        Ok(value) => value,
+        Err(message) => invalid!(payment_method => message),
+    };
+
+    let tags = match tags::validate_tags(input.tags) {
+        Ok(value) => value,
+        Err(message) => invalid!(tags => message),
+    };
 
     Ok(ValidatedTransaction {
         title: title.to_owned(),
@@ -456,5 +441,7 @@ async fn validate(
         category_id,
         spent_at: spent_at.to_owned(),
         note: note.map(ToOwned::to_owned),
+        payment_method,
+        tags,
     })
 }

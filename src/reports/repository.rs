@@ -1,7 +1,7 @@
 use laravel::db::{self, Selection, col};
 use laravel::str::Uuid;
 
-use crate::transactions::repository::{paid_condition, pending_condition, search_condition};
+use crate::transactions::repository::{paid_condition, pending_condition, search_condition, tag_condition};
 
 use super::model::{CategoryBreakdownItem, PeriodTotals};
 use super::period::DateRange;
@@ -13,7 +13,12 @@ struct AmountAggregate {
 }
 
 /// Single source of truth for period Paid & Pending totals (FR-RP-02, FR-RP-03, BR-02, BR-07, BR-08).
-pub async fn period_totals(user_id: Uuid, range: &DateRange) -> laravel::Result<PeriodTotals> {
+/// `active_tag` is only passed by the transactions list (FR-RP-07); SCR-04 Summary always passes `None` (FR-TG-03).
+pub async fn period_totals(
+    user_id: Uuid,
+    range: &DateRange,
+    active_tag: Option<&str>,
+) -> laravel::Result<PeriodTotals> {
     let agg_select = || -> [Selection; 2] {
         [
             db::raw!("COALESCE(SUM(t.amount), 0.00)::text").alias("total"),
@@ -21,7 +26,7 @@ pub async fn period_totals(user_id: Uuid, range: &DateRange) -> laravel::Result<
         ]
     };
 
-    let paid_query = db::table("transactions as t")
+    let mut paid_query = db::table("transactions as t")
         .select(agg_select())
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
@@ -29,13 +34,18 @@ pub async fn period_totals(user_id: Uuid, range: &DateRange) -> laravel::Result<
         .filter(col("t.effective_at").ge(range.start_utc))
         .filter(col("t.effective_at").lt(range.end_utc));
 
-    let pending_query = db::table("transactions as t")
+    let mut pending_query = db::table("transactions as t")
         .select(agg_select())
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
         .filter(pending_condition())
         .filter(col("t.due_at").ge(range.start_utc))
         .filter(col("t.due_at").lt(range.end_utc));
+
+    if let Some(tag) = active_tag {
+        paid_query = paid_query.filter(tag_condition(tag));
+        pending_query = pending_query.filter(tag_condition(tag));
+    }
 
     // Run sequentially so a single request does not hold multiple connections on a small pool (design-notes §5).
     let paid = paid_query
@@ -56,21 +66,24 @@ pub async fn period_totals(user_id: Uuid, range: &DateRange) -> laravel::Result<
 }
 
 /// Matching Paid total & count across all dates for search mode (FR-RP-05, FR-RP-08, FR-RP-09).
-pub async fn search_paid_totals(user_id: Uuid, term: &str) -> laravel::Result<PeriodTotals> {
+pub async fn search_paid_totals(user_id: Uuid, term: &str, active_tag: Option<&str>) -> laravel::Result<PeriodTotals> {
     let select: [Selection; 2] = [
         db::raw!("COALESCE(SUM(t.amount), 0.00)::text").alias("total"),
         db::raw!("COUNT(*)").alias("count"),
     ];
 
-    let paid = db::table("transactions as t")
+    let mut query = db::table("transactions as t")
         .select(select)
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
         .filter(paid_condition())
-        .filter(search_condition(term))
-        .first::<AmountAggregate>()
-        .await?
-        .unwrap_or_else(empty_aggregate);
+        .filter(search_condition(term));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    let paid = query.first::<AmountAggregate>().await?.unwrap_or_else(empty_aggregate);
 
     Ok(PeriodTotals {
         paid_total: paid.total,

@@ -5,7 +5,10 @@ use laravel::time::Timestamp;
 
 use crate::reports::period::DateRange;
 
-use super::model::{DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem};
+use super::model::{
+    DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem, ValidatedTransaction,
+};
+use super::search::like_contains_pattern;
 
 /// Number of transactions loaded per infinite-scroll page (FR-TX-10).
 pub const PAGE_SIZE: u64 = 30;
@@ -23,11 +26,21 @@ pub fn pending_condition() -> Condition {
     db::raw!("(t.spent_at IS NULL AND t.due_at > now())").into()
 }
 
-/// Case-insensitive partial match across `title` and `note` (FR-RP-05, FR-RP-08).
-/// Built on `Expr::contains`, which generates PostgreSQL `ILIKE ... ESCAPE '\'` and escapes `\`, `%`, `_`.
-/// Kept as a composable query-builder `Condition` so Phase 5 tag filters can be combined cleanly (FR-RP-09).
+/// Case-insensitive partial match across `title`, `note`, and `tags` (FR-RP-05, FR-RP-08).
+/// Uses `Expr::contains` on `title`/`note` and an escaped `ILIKE` subquery on `unnest(t.tags)`.
 pub fn search_condition(term: &str) -> Condition {
-    col("t.title").contains(term) | col("t.note").contains(term)
+    let pattern = like_contains_pattern(term);
+    let escape = "\\";
+    col("t.title").contains(term)
+        | col("t.note").contains(term)
+        | Condition::from(db::raw!(
+            "EXISTS (SELECT 1 FROM unnest(t.tags) AS tag WHERE tag ILIKE {pattern} ESCAPE {escape})"
+        ))
+}
+
+/// Case-insensitive exact tag match (FR-RP-07, data-model.md).
+pub fn tag_condition(tag: &str) -> Condition {
+    db::raw!("EXISTS (SELECT 1 FROM unnest(t.tags) AS tag WHERE lower(tag) = lower({tag}))").into()
 }
 
 pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
@@ -39,12 +52,14 @@ pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
 }
 
 fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
-    let select: [Selection; 15] = [
+    let select: [Selection; 17] = [
         col("t.id").into(),
         col("t.effective_at").alias("cursor_effective_at"),
         col("t.title").into(),
         db::raw!("t.amount::text").alias("amount"),
         col("t.note").into(),
+        col("t.payment_method").into(),
+        db::raw!("to_jsonb(t.tags)").alias("tags"),
         db::raw!("to_char(COALESCE(t.spent_at, t.effective_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')")
             .alias("spent_at"),
         db::raw!("to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("effective_at"),
@@ -74,10 +89,17 @@ pub async fn list_page_in_range(
     user_id: Uuid,
     timezone: &str,
     range: &DateRange,
+    active_tag: Option<&str>,
 ) -> laravel::Result<CursorPaginator<TransactionListRow>> {
-    base_list_query(user_id, timezone)
+    let mut query = base_list_query(user_id, timezone)
         .filter(col("t.effective_at").ge(range.start_utc))
-        .filter(col("t.effective_at").lt(range.end_utc))
+        .filter(col("t.effective_at").lt(range.end_utc));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    query
         .order_by(col("cursor_effective_at").desc())
         .order_by(col("t.id").desc())
         .cursor_paginate::<TransactionListRow>(PAGE_SIZE)
@@ -88,9 +110,15 @@ pub async fn list_page_search(
     user_id: Uuid,
     timezone: &str,
     term: &str,
+    active_tag: Option<&str>,
 ) -> laravel::Result<CursorPaginator<TransactionListRow>> {
-    base_list_query(user_id, timezone)
-        .filter(search_condition(term))
+    let mut query = base_list_query(user_id, timezone).filter(search_condition(term));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    query
         .order_by(col("cursor_effective_at").desc())
         .order_by(col("t.id").desc())
         .cursor_paginate::<TransactionListRow>(PAGE_SIZE)
@@ -105,6 +133,7 @@ pub async fn daily_totals_for_days(
     timezone: &str,
     day_windows: &[(Timestamp, Timestamp)],
     search_term: Option<&str>,
+    active_tag: Option<&str>,
 ) -> laravel::Result<Vec<DailyTotal>> {
     let select: [Selection; 2] = [
         db::raw!("to_char(t.effective_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("local_date"),
@@ -127,6 +156,10 @@ pub async fn daily_totals_for_days(
         query = query.filter(search_condition(term));
     }
 
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
     query.group_by(["local_date"]).get::<DailyTotal>().await
 }
 
@@ -137,6 +170,8 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Tran
             t.title,
             t.amount::text AS amount,
             t.note,
+            t.payment_method,
+            to_jsonb(t.tags) AS tags,
             to_char(COALESCE(t.spent_at, t.effective_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS spent_at,
             to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS effective_at,
             to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
@@ -156,41 +191,57 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Tran
     .await
 }
 
-pub async fn create(
-    user_id: Uuid,
-    category_id: Uuid,
-    title: &str,
-    amount: &str,
-    note: Option<&str>,
-    spent_at: &str,
-) -> laravel::Result<Uuid> {
+pub async fn create(user_id: Uuid, tx: &ValidatedTransaction) -> laravel::Result<Uuid> {
     let id = laravel::str::uuid7();
+    let category_id = tx.category_id;
+    let title = tx.title.as_str();
+    let amount = tx.amount.as_str();
+    let note = tx.note.as_deref();
+    let payment_method = tx.payment_method.as_deref();
+    let tags = tx.tags.as_slice();
+    let spent_at = tx.spent_at.as_str();
     db::query!(
-        "INSERT INTO transactions (id, user_id, category_id, title, amount, note, spent_at, created_at, updated_at)
-        VALUES ({id}, {user_id}, {category_id}, {title}, ({amount}::text)::numeric(9, 2), {note}, ({spent_at}::text)::timestamptz, now(), now())"
+        "INSERT INTO transactions (id, user_id, category_id, title, amount, note, payment_method, tags, spent_at, created_at, updated_at)
+        VALUES (
+            {id},
+            {user_id},
+            {category_id},
+            {title},
+            ({amount}::text)::numeric(9, 2),
+            {note},
+            {payment_method},
+            ARRAY(SELECT jsonb_array_elements_text(({tags})::jsonb)),
+            ({spent_at}::text)::timestamptz,
+            now(),
+            now()
+        )"
     )
     .insert()
     .await?;
     Ok(id)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn update_with_version(
     user_id: Uuid,
     id: Uuid,
     version: &str,
-    category_id: Uuid,
-    title: &str,
-    amount: &str,
-    note: Option<&str>,
-    spent_at: &str,
+    tx: &ValidatedTransaction,
 ) -> laravel::Result<u64> {
+    let category_id = tx.category_id;
+    let title = tx.title.as_str();
+    let amount = tx.amount.as_str();
+    let note = tx.note.as_deref();
+    let payment_method = tx.payment_method.as_deref();
+    let tags = tx.tags.as_slice();
+    let spent_at = tx.spent_at.as_str();
     db::query!(
         "UPDATE transactions SET
             category_id = {category_id},
             title = {title},
             amount = ({amount}::text)::numeric(9, 2),
             note = {note},
+            payment_method = {payment_method},
+            tags = ARRAY(SELECT jsonb_array_elements_text(({tags})::jsonb)),
             spent_at = ({spent_at}::text)::timestamptz,
             updated_at = now()
         WHERE id = {id} AND user_id = {user_id} AND deleted_at IS NULL AND xmin = ({version}::text)::xid"

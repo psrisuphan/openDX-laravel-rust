@@ -5,7 +5,7 @@ import type { DefaultCategory } from '../categories';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { Workspace } from '../components/Workspace';
 import { formatDateTime, formatThb } from '../format';
-import type { TransactionDetail as TransactionDetailModel } from '../transactions';
+import { tagFilterHref, type TransactionDetail as TransactionDetailModel } from '../transactions';
 
 interface Props {
     timezone: string;
@@ -60,6 +60,28 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
                         <dt className="muted-text">Created</dt>
                         <dd className="font-medium">{formatDateTime(transaction.created_at, timezone)}</dd>
                     </div>
+                    {transaction.payment_method && (
+                        <div>
+                            <dt className="muted-text">Payment method</dt>
+                            <dd className="font-medium">{transaction.payment_method}</dd>
+                        </div>
+                    )}
+                    {transaction.tags.length > 0 && (
+                        <div className="sm:col-span-2">
+                            <dt className="muted-text">Tags</dt>
+                            <dd className="mt-1.5 flex flex-wrap gap-2">
+                                {transaction.tags.map((tag) => (
+                                    <Link
+                                        key={tag}
+                                        href={tagFilterHref(tag, transaction.spent_at, timezone)}
+                                        className="tag-chip"
+                                    >
+                                        #{tag}
+                                    </Link>
+                                ))}
+                            </dd>
+                        </div>
+                    )}
                     {transaction.note && (
                         <div className="sm:col-span-2">
                             <dt className="muted-text">Note</dt>

@@ -14,10 +14,12 @@ import {
     type PeriodQueryParams,
     type PeriodTotals,
 } from '../reports';
+import { tagChipState, toggleTagFilter } from '../tags';
 import {
     buildTransactionsReloadParams,
     canClearSearch,
     dayTotalLabel,
+    effectiveSearchForTagAction,
     groupTransactionsByDay,
     searchValidationHint,
     shouldAutoReloadSearch,
@@ -38,8 +40,10 @@ interface Props {
     defaults: DefaultCategory[];
     searchQuery: string;
     isSearching: boolean;
+    activeTag: string | null;
     filterError: string | null;
     searchError: string | null;
+    tagError: string | null;
 }
 
 export default function Transactions({
@@ -50,8 +54,10 @@ export default function Transactions({
     defaults,
     searchQuery,
     isSearching,
+    activeTag,
     filterError,
     searchError,
+    tagError,
 }: Props) {
     const [queryText, setQueryText] = useState(searchQuery);
     const [reloading, setReloading] = useState(false);
@@ -75,12 +81,12 @@ export default function Transactions({
         }
     }
 
-    function reloadList(period: PeriodQueryParams, search: string) {
+    function reloadList(period: PeriodQueryParams, search: string, tag: string | null) {
         cancelPendingSearch();
         lastRequestedSearchRef.current = search.trim();
         setReloading(true);
         router.reload({
-            data: buildTransactionsReloadParams(period, search),
+            data: buildTransactionsReloadParams(period, search, tag),
             only: TRANSACTIONS_RELOAD_PROPS,
             reset: ['transactions'],
             replace: true,
@@ -97,14 +103,14 @@ export default function Transactions({
         }
         debounceTimerRef.current = window.setTimeout(() => {
             debounceTimerRef.current = null;
-            reloadList(periodSelectionFromFilters(filters), queryText);
+            reloadList(periodSelectionFromFilters(filters), queryText, activeTag);
         }, 300);
         return () => cancelPendingSearch();
-    }, [queryText, searchQuery, isSearching, filters]);
+    }, [queryText, searchQuery, isSearching, filters, activeTag]);
 
     function handlePeriodSelect(period: PeriodQueryParams) {
         setQueryText('');
-        reloadList(period, '');
+        reloadList(period, '', activeTag);
     }
 
     function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
@@ -112,14 +118,25 @@ export default function Transactions({
         if (localSearchHint) {
             return;
         }
-        reloadList(periodSelectionFromFilters(filters), queryText);
+        reloadList(periodSelectionFromFilters(filters), queryText, activeTag);
     }
 
     function handleClearSearch() {
         setQueryText('');
         if (shouldReloadOnClear(isSearching, searchQuery, searchError)) {
-            reloadList(periodSelectionFromFilters(filters), '');
+            reloadList(periodSelectionFromFilters(filters), '', activeTag);
         }
+    }
+
+    function handleTagClick(tag: string) {
+        const nextTag = toggleTagFilter(activeTag, tag);
+        const activeQuery = effectiveSearchForTagAction(queryText, searchQuery, isSearching);
+        reloadList(periodSelectionFromFilters(filters), activeQuery, nextTag);
+    }
+
+    function handleClearTag() {
+        const activeQuery = effectiveSearchForTagAction(queryText, searchQuery, isSearching);
+        reloadList(periodSelectionFromFilters(filters), activeQuery, null);
     }
 
     return (
@@ -134,7 +151,7 @@ export default function Transactions({
             <div className="mb-6 space-y-4">
                 <form onSubmit={handleSearchSubmit} className="search-bar" role="search">
                     <label className="field-label flex-1">
-                        Search expenses (title or note, all dates)
+                        Search expenses (title, tag, or note, all dates)
                         <input
                             type="search"
                             className="field-input"
@@ -157,14 +174,28 @@ export default function Transactions({
                 <FieldError message={displayedSearchError} />
 
                 <PeriodFilterBar filters={filters} error={filterError} busy={reloading} onSelect={handlePeriodSelect} />
+
+                <FieldError message={tagError ?? undefined} />
+                {activeTag && (
+                    <div className="active-filter-strip">
+                        <span>
+                            Filtered by tag: <strong>#{activeTag}</strong>
+                        </span>
+                        <button type="button" className="btn" disabled={reloading} onClick={handleClearTag}>
+                            Clear tag
+                        </button>
+                    </div>
+                )}
             </div>
 
             <div className="summary-strip mb-6" aria-busy={reloading}>
                 <div>
                     <p className="text-sm font-medium">
-                        {transactionsSummaryHeading(isSearching, searchQuery, activePeriodLabel)}
+                        {transactionsSummaryHeading(isSearching, searchQuery, activeTag, activePeriodLabel)}
                     </p>
-                    <p className="muted-text">{transactionsSummarySubtext(totals.paid_count, isSearching)}</p>
+                    <p className="muted-text">
+                        {transactionsSummarySubtext(totals.paid_count, isSearching, activeTag)}
+                    </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                     <p className="text-2xl font-semibold tabular-nums">{formatThb(totals.paid_total)}</p>
@@ -179,7 +210,7 @@ export default function Transactions({
             {dayGroups.length === 0 ? (
                 <div className="card">
                     <p className="muted-text">
-                        {transactionsEmptyMessage(isSearching, searchQuery, activePeriodLabel)}
+                        {transactionsEmptyMessage(isSearching, searchQuery, activeTag, activePeriodLabel)}
                     </p>
                 </div>
             ) : (
@@ -195,7 +226,7 @@ export default function Transactions({
                                     <h2 className="section-title mb-0">{formatDateHeading(group.localDate)}</h2>
                                     <span
                                         className="text-base font-semibold tabular-nums"
-                                        aria-label={dayTotalLabel(isSearching)}
+                                        aria-label={dayTotalLabel(isSearching, activeTag)}
                                     >
                                         {formatThb(group.total)}
                                     </span>
@@ -203,7 +234,7 @@ export default function Transactions({
 
                                 <ul>
                                     {group.items.map((item) => (
-                                        <li key={item.id} className="list-row">
+                                        <li key={item.id} className="list-row space-y-2">
                                             <Link
                                                 href={`/transactions/${item.id}`}
                                                 className="flex min-h-11 items-center justify-between gap-4 py-1"
@@ -212,6 +243,9 @@ export default function Transactions({
                                                     <p className="truncate font-medium">{item.title}</p>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <CategoryBadge item={item} defaults={defaults} />
+                                                        {item.payment_method && (
+                                                            <span className="badge">{item.payment_method}</span>
+                                                        )}
                                                         {item.has_attachment && <span className="badge">Receipt</span>}
                                                         <span className="muted-text">
                                                             {formatTimeOnly(item.spent_at, timezone)}
@@ -222,6 +256,26 @@ export default function Transactions({
                                                     {formatThb(item.amount)}
                                                 </span>
                                             </Link>
+                                            {item.tags.length > 0 && (
+                                                <ul className="flex flex-wrap gap-2" aria-label="Transaction tags">
+                                                    {item.tags.map((tag) => {
+                                                        const chip = tagChipState(tag, activeTag);
+                                                        return (
+                                                            <li key={tag}>
+                                                                <button
+                                                                    type="button"
+                                                                    className={chip.className}
+                                                                    aria-pressed={chip.isSelected}
+                                                                    disabled={reloading}
+                                                                    onClick={() => handleTagClick(tag)}
+                                                                >
+                                                                    #{tag}
+                                                                </button>
+                                                            </li>
+                                                        );
+                                                    })}
+                                                </ul>
+                                            )}
                                         </li>
                                     ))}
                                 </ul>

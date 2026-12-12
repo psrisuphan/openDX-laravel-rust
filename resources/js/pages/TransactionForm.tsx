@@ -1,10 +1,12 @@
 import { Link, useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { handleUploadTooLarge, useAttachmentField } from '../attachments';
 import { categoryLabel, selectableCategories, type Category, type DefaultCategory } from '../categories';
 import { AttachmentField } from '../components/AttachmentField';
 import { FieldError } from '../components/FormControls';
+import { TagsInput } from '../components/TagsInput';
 import { Workspace } from '../components/Workspace';
+import { commitPendingTag, paymentMethodHint } from '../tags';
 import {
     buildTransactionFormState,
     buildTransactionPayload,
@@ -26,6 +28,8 @@ export default function TransactionForm({ timezone, categories, defaults, transa
     const initial = buildTransactionFormState(transaction, selectable, timezone);
 
     const form = useForm({ ...initial, spent_at: '' });
+    const [pendingTag, setPendingTag] = useState('');
+    const [tagClientError, setTagClientError] = useState<string | null>(null);
     const attachmentController = useAttachmentField({
         existingAttachment: transaction?.attachment ?? null,
         removeAttachment: form.data.remove_attachment,
@@ -35,19 +39,35 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         onClearServerError: () => form.clearErrors('attachment'),
     });
 
+    const localPaymentMethodHint = paymentMethodHint(form.data.payment_method);
     const canSubmit = canSubmitTransactionForm(
         form.processing,
         noSelectableCategories,
         attachmentController.compressing,
-        attachmentController.clientError !== null,
+        attachmentController.clientError !== null || localPaymentMethodHint !== null,
     );
+
+    function handleTagsChange(nextTags: string[]) {
+        form.setData('tags', nextTags);
+        form.clearErrors('tags');
+    }
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!canSubmit) {
             return;
         }
-        form.transform((data) => buildTransactionPayload(data, initial, transaction, timezone));
+        const committedTags = commitPendingTag(form.data.tags, pendingTag);
+        if (committedTags.error) {
+            setTagClientError(committedTags.error);
+            return;
+        }
+        if (pendingTag.trim().length > 0) {
+            form.setData('tags', committedTags.tags);
+            setPendingTag('');
+        }
+        setTagClientError(null);
+        form.transform((data) => buildTransactionPayload(data, initial, transaction, timezone, committedTags.tags));
         const submitOptions = {
             preserveScroll: true,
             onHttpException: (response: { status: number }) =>
@@ -152,6 +172,31 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                     </label>
                     <FieldError message={form.errors.spent_at} />
                 </div>
+
+                <div>
+                    <label className="field-label">
+                        Payment method (optional)
+                        <input
+                            className="field-input"
+                            type="text"
+                            value={form.data.payment_method}
+                            onChange={(event) => form.setData('payment_method', event.target.value)}
+                            placeholder="Cash, PromptPay, credit card..."
+                        />
+                    </label>
+                    <FieldError message={localPaymentMethodHint ?? form.errors.payment_method} />
+                </div>
+
+                <TagsInput
+                    tags={form.data.tags}
+                    pendingTag={pendingTag}
+                    onChange={handleTagsChange}
+                    onPendingTagChange={setPendingTag}
+                    clientError={tagClientError}
+                    onClientErrorChange={setTagClientError}
+                    serverError={form.errors.tags}
+                    disabled={form.processing}
+                />
 
                 <div>
                     <label className="field-label">
