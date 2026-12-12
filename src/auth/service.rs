@@ -113,8 +113,13 @@ pub async fn authenticate(raw_username: &str, raw_password: &str) -> laravel::Re
     repository::reset_failed_logins(user.id).await?;
 
     // Lazy processing on login (BR-06): purge expired 7-day trash and stale refresh tokens.
-    let _ = transactions::repository::purge_expired_trash(user.id).await;
-    let _ = repository::purge_stale_refresh_tokens(user.id).await;
+    // Non-fatal so a cleanup failure never blocks login, but logged so it is visible (no user data beyond the id).
+    if let Err(error) = transactions::repository::purge_expired_trash(user.id).await {
+        tracing::warn!(user_id = %user.id, %error, "lazy trash purge on login failed");
+    }
+    if let Err(error) = repository::purge_stale_refresh_tokens(user.id).await {
+        tracing::warn!(user_id = %user.id, %error, "lazy refresh token purge on login failed");
+    }
 
     Ok(user)
 }
