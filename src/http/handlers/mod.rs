@@ -3,6 +3,7 @@ pub mod auth;
 pub mod categories;
 pub mod notifications;
 pub mod recurring;
+pub mod settings;
 pub mod summary;
 pub mod transactions;
 pub mod trash;

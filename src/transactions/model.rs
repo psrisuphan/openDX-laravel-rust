@@ -101,6 +101,7 @@ pub struct PendingTransactionItem {
     pub due_at: String,
     pub due_local_date: String,
     pub recurring_rule_id: Option<Uuid>,
+    pub occurrence_date: Option<String>,
     pub has_attachment: bool,
     pub category_id: Uuid,
     pub category_key: Option<String>,

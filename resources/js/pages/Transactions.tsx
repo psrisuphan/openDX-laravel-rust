@@ -21,6 +21,7 @@ import {
     dayTotalLabel,
     effectiveSearchForTagAction,
     groupTransactionsByDay,
+    pendingDueDate,
     pendingSectionHeading,
     pendingToggleLabel,
     searchValidationHint,
@@ -255,7 +256,7 @@ export default function Transactions({
                                             <div className="min-w-0 space-y-1">
                                                 <p className="truncate font-medium">{item.title}</p>
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="badge-pending">Due {item.due_local_date}</span>
+                                                    <span className="badge-pending">Due {pendingDueDate(item)}</span>
                                                     <CategoryBadge item={item} defaults={defaults} />
                                                     {item.recurring_rule_id && <span className="badge">Recurring</span>}
                                                     {item.payment_method && (

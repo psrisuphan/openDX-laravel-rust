@@ -1,6 +1,14 @@
 import type { TransactionAttachment } from './attachments';
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
-import { dateTimeLocalToIso, isoToDateTimeLocal, isoToLocalDate, nowDateTimeLocal, todayLocalDate } from './format';
+import {
+    dateTimeLocalToIso,
+    formatDateHeading,
+    formatDateTime,
+    isoToDateTimeLocal,
+    isoToLocalDate,
+    nowDateTimeLocal,
+    todayLocalDate,
+} from './format';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
 import { unicodeCharCount } from './tags';
 
@@ -66,6 +74,7 @@ export interface PendingTransactionItem extends TransactionCategoryRef {
     due_at: string;
     due_local_date: string;
     recurring_rule_id: string | null;
+    occurrence_date: string | null;
     has_attachment: boolean;
 }
 
@@ -314,6 +323,10 @@ export function transactionEditButtonClass(canConfirmPayment: boolean): string {
     return canConfirmPayment ? 'btn' : 'btn-primary';
 }
 
+export function pendingDueDate(item: Pick<PendingTransactionItem, 'occurrence_date' | 'due_local_date'>): string {
+    return item.occurrence_date ?? item.due_local_date;
+}
+
 export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_pending' | 'is_auto_paid'>): string {
     if (detail.is_pending) {
         return 'Due at';
@@ -322,6 +335,26 @@ export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_
         return 'Paid automatically at';
     }
     return 'Spent at';
+}
+
+export function transactionPrimaryTimeValue(
+    detail: Pick<TransactionDetail, 'is_pending' | 'occurrence_date' | 'effective_at'>,
+    timezone: string,
+): string {
+    if (detail.is_pending && detail.occurrence_date) {
+        return formatDateHeading(detail.occurrence_date);
+    }
+    return formatDateTime(detail.effective_at, timezone);
+}
+
+export function transactionOriginalDueValue(
+    detail: Pick<TransactionDetail, 'occurrence_date' | 'due_at'>,
+    timezone: string,
+): string {
+    if (detail.occurrence_date) {
+        return formatDateHeading(detail.occurrence_date);
+    }
+    return detail.due_at ? formatDateTime(detail.due_at, timezone) : '';
 }
 
 export function buildTransactionFormState(

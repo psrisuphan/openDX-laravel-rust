@@ -8,7 +8,9 @@ import { formatDateTime, formatThb } from '../format';
 import {
     tagFilterHref,
     transactionEditButtonClass,
+    transactionOriginalDueValue,
     transactionPrimaryTimeLabel,
+    transactionPrimaryTimeValue,
     transactionStatusBadgeClass,
     transactionStatusLabel,
     type TransactionDetail as TransactionDetailModel,
@@ -88,12 +90,12 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
                 <dl className="grid gap-3 border-t border-slate-300 pt-4 text-sm sm:grid-cols-2 dark:border-slate-700">
                     <div>
                         <dt className="muted-text">{primaryTimeLabel}</dt>
-                        <dd className="font-medium">{formatDateTime(transaction.effective_at, timezone)}</dd>
+                        <dd className="font-medium">{transactionPrimaryTimeValue(transaction, timezone)}</dd>
                     </div>
                     {!transaction.is_pending && transaction.due_at && (
                         <div>
                             <dt className="muted-text">Original due at</dt>
-                            <dd className="font-medium">{formatDateTime(transaction.due_at, timezone)}</dd>
+                            <dd className="font-medium">{transactionOriginalDueValue(transaction, timezone)}</dd>
                         </div>
                     )}
                     <div>
