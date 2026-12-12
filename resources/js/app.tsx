@@ -17,6 +17,14 @@ if (typeof document !== 'undefined') {
     flushPrefetchAfterMutations();
 }
 
+if (!import.meta.env.DEV && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
+            // Registration failure must never interrupt app usage.
+        });
+    });
+}
+
 if (import.meta.env.DEV && typeof document !== 'undefined') {
     document.addEventListener('laravel:restarted', (event) => {
         event.preventDefault();

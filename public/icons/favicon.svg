@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+    <rect width="512" height="512" rx="112" fill="#0f172a" />
+    <text
+        x="256"
+        y="296"
+        text-anchor="middle"
+        font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        font-size="200"
+        font-weight="700"
+        letter-spacing="-6"
+        fill="#f8fafc"
+    >DX</text>
+    <rect x="164" y="348" width="184" height="22" rx="11" fill="#10b981" />
+</svg>
