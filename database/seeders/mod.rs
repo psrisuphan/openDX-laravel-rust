@@ -36,8 +36,20 @@ pub async fn database() -> laravel::Result<()> {
         .scalar::<laravel::str::Uuid>()
         .await?;
 
-        if let Some(user_id) = inserted {
-            categories::service::seed_defaults(tx, user_id).await?;
+        match inserted {
+            Some(user_id) => categories::service::seed_defaults(tx, user_id).await?,
+            // An existing demo user (e.g. Phase 1's row with an unusable hash) takes the new password,
+            // so DEMO_PASSWORD always works after seeding. Local/testing only (guarded above).
+            None => {
+                db::query!(
+                    tx,
+                    "UPDATE users SET password_hash = {hash}, failed_login_count = 0, lockout_end = NULL,
+                        updated_at = now()
+                    WHERE username = 'demo'"
+                )
+                .update()
+                .await?;
+            }
         }
         Ok(())
     })
