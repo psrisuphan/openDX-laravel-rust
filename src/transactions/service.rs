@@ -39,13 +39,20 @@ pub struct TransactionsListContext {
     pub search_error: Option<String>,
 }
 
+/// The user's IANA timezone for every date-rendering page. `users.timezone` is shared with the
+/// ASP.NET Core edition and has no validity constraint, so an unknown zone falls back to the default
+/// here; otherwise the client's `Intl.DateTimeFormat` throws `RangeError` and the page fails.
+pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
+    let stored = repository::user_timezone(user_id).await?;
+    Ok(period::normalize_timezone(&stored).to_owned())
+}
+
 pub async fn resolve_list_context(
     user_id: Uuid,
     period_input: PeriodQueryInput<'_>,
     raw_search: Option<&str>,
 ) -> laravel::Result<TransactionsListContext> {
-    let raw_timezone = repository::user_timezone(user_id).await?;
-    let timezone = period::normalize_timezone(&raw_timezone).to_owned();
+    let timezone = user_timezone(user_id).await?;
     let resolved_period = period::resolve(period_input, &timezone)?;
     let search_query = raw_search.map(str::trim).unwrap_or_default().to_owned();
 
@@ -216,7 +223,7 @@ pub async fn soft_delete(user_id: Uuid, id: Uuid) -> laravel::Result<()> {
 
 pub async fn list_trash(user_id: Uuid) -> laravel::Result<(String, Vec<TrashItem>)> {
     repository::purge_expired_trash(user_id).await?;
-    let timezone = repository::user_timezone(user_id).await?;
+    let timezone = user_timezone(user_id).await?;
     let items = repository::list_trash(user_id).await?;
     Ok((timezone, items))
 }

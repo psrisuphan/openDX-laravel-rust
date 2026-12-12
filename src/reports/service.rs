@@ -1,6 +1,6 @@
 use laravel::str::Uuid;
 
-use crate::transactions::repository as transactions_repository;
+use crate::transactions::service as transactions_service;
 
 use super::model::{CategoryBreakdownItem, PeriodTotals};
 use super::period::{self, DateRange, PeriodFilters, PeriodQueryInput};
@@ -15,8 +15,7 @@ pub struct SummaryContext {
 }
 
 pub async fn load_summary(user_id: Uuid, input: PeriodQueryInput<'_>) -> laravel::Result<SummaryContext> {
-    let raw_timezone = transactions_repository::user_timezone(user_id).await?;
-    let timezone = period::normalize_timezone(&raw_timezone).to_owned();
+    let timezone = transactions_service::user_timezone(user_id).await?;
     let resolved = period::resolve(input, &timezone)?;
     let totals = repository::period_totals(user_id, &resolved.range).await?;
 
