@@ -57,13 +57,13 @@ The bootstrap uses the [official Laravel Rust v0.3.0 starter](https://github.com
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): every pull request and push to `master` runs the checks above against a PostgreSQL 17 service. `master` is protected, so it only accepts pull requests that pass this check.
-- **CD** (`.github/workflows/cd.yml`): every pull request builds the production image from the `Dockerfile`. Each push to `master` publishes it to `ghcr.io/psrisuphan/opendx-laravel-rust` tagged `latest` and `sha-<commit>`.
+- **CD** (`.github/workflows/cd.yml`): every pull request builds the production image from the `Dockerfile`. Each push to `master` publishes it to `ghcr.io/psrisuphan/opendx-rust` tagged `latest` and `sha-<commit>`.
 - **Dependabot** (`.github/dependabot.yml`): opens one grouped pull request a week when a workflow action has a new version.
 
 Run the image with `APP_KEY`, `APP_URL` and `DATABASE_URL` set, and run `/app/opendx migrate --force` once per deploy before starting the new version:
 
 ```sh
-docker run --rm -p 8000:8000 --env-file .env.production ghcr.io/psrisuphan/opendx-laravel-rust:latest
+docker run --rm -p 8000:8000 --env-file .env.production ghcr.io/psrisuphan/opendx-rust:latest
 ```
 
 ## Documentation
