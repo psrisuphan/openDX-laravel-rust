@@ -19,7 +19,7 @@ use super::{
     amount,
     model::{TransactionDetail, TransactionListItem, TrashItem},
     repository,
-    search::{self, SearchState},
+    search::{self, SearchState, TagFilterState},
     tags, timestamp,
 };
 
@@ -54,6 +54,8 @@ pub struct TransactionsListContext {
     pub search_query: String,
     pub active_search: Option<String>,
     pub search_error: Option<String>,
+    pub active_tag: Option<String>,
+    pub tag_error: Option<String>,
 }
 
 /// The user's IANA timezone for every date-rendering page. `users.timezone` is shared with the
@@ -68,6 +70,7 @@ pub async fn resolve_list_context(
     user_id: Uuid,
     period_input: PeriodQueryInput<'_>,
     raw_search: Option<&str>,
+    raw_tag: Option<&str>,
 ) -> laravel::Result<TransactionsListContext> {
     let timezone = user_timezone(user_id).await?;
     let resolved_period = period::resolve(period_input, &timezone)?;
@@ -77,6 +80,12 @@ pub async fn resolve_list_context(
         SearchState::Empty => (None, None),
         SearchState::Active(term) => (Some(term), None),
         SearchState::Invalid(message) => (None, Some(message.to_owned())),
+    };
+
+    let (active_tag, tag_error) = match search::parse_tag_filter(raw_tag) {
+        TagFilterState::Empty => (None, None),
+        TagFilterState::Active(tag) => (Some(tag), None),
+        TagFilterState::Invalid(message) => (None, Some(message.to_owned())),
     };
 
     // FR-RP-09: active search ignores the date filter, so hide period errors while searching.
@@ -94,6 +103,8 @@ pub async fn resolve_list_context(
         search_query,
         active_search,
         search_error,
+        active_tag,
+        tag_error,
     })
 }
 
@@ -102,10 +113,11 @@ pub async fn list_page(
     timezone: &str,
     range: &DateRange,
     active_search: Option<&str>,
+    active_tag: Option<&str>,
 ) -> laravel::Result<CursorPaginator<TransactionListItem>> {
     let page = match active_search {
-        Some(term) => repository::list_page_search(user_id, timezone, term).await?,
-        None => repository::list_page_in_range(user_id, timezone, range).await?,
+        Some(term) => repository::list_page_search(user_id, timezone, term, active_tag).await?,
+        None => repository::list_page_in_range(user_id, timezone, range, active_tag).await?,
     };
 
     if page.items().is_empty() {
@@ -131,7 +143,7 @@ pub async fn list_page(
     }
 
     let daily_totals: HashMap<String, String> =
-        repository::daily_totals_for_days(user_id, timezone, &day_windows, active_search)
+        repository::daily_totals_for_days(user_id, timezone, &day_windows, active_search, active_tag)
             .await?
             .into_iter()
             .map(|entry| (entry.local_date, entry.total))
@@ -144,10 +156,11 @@ pub async fn list_totals(
     user_id: Uuid,
     range: &DateRange,
     active_search: Option<&str>,
+    active_tag: Option<&str>,
 ) -> laravel::Result<PeriodTotals> {
     match active_search {
-        Some(term) => reports::service::search_totals(user_id, term).await,
-        None => reports::service::period_totals(user_id, range).await,
+        Some(term) => reports::service::search_totals(user_id, term, active_tag).await,
+        None => reports::service::period_totals(user_id, range, active_tag).await,
     }
 }
 

@@ -17,7 +17,8 @@ pub struct SummaryContext {
 pub async fn load_summary(user_id: Uuid, input: PeriodQueryInput<'_>) -> laravel::Result<SummaryContext> {
     let timezone = transactions_service::user_timezone(user_id).await?;
     let resolved = period::resolve(input, &timezone)?;
-    let totals = repository::period_totals(user_id, &resolved.range).await?;
+    // FR-TG-03: tags are not used in proportional summary / SCR-04 totals.
+    let totals = repository::period_totals(user_id, &resolved.range, None).await?;
 
     Ok(SummaryContext {
         timezone,
@@ -28,12 +29,16 @@ pub async fn load_summary(user_id: Uuid, input: PeriodQueryInput<'_>) -> laravel
     })
 }
 
-pub async fn period_totals(user_id: Uuid, range: &DateRange) -> laravel::Result<PeriodTotals> {
-    repository::period_totals(user_id, range).await
+pub async fn period_totals(
+    user_id: Uuid,
+    range: &DateRange,
+    active_tag: Option<&str>,
+) -> laravel::Result<PeriodTotals> {
+    repository::period_totals(user_id, range, active_tag).await
 }
 
-pub async fn search_totals(user_id: Uuid, term: &str) -> laravel::Result<PeriodTotals> {
-    repository::search_paid_totals(user_id, term).await
+pub async fn search_totals(user_id: Uuid, term: &str, active_tag: Option<&str>) -> laravel::Result<PeriodTotals> {
+    repository::search_paid_totals(user_id, term, active_tag).await
 }
 
 pub async fn category_breakdown(user_id: Uuid, range: &DateRange) -> laravel::Result<Vec<CategoryBreakdownItem>> {

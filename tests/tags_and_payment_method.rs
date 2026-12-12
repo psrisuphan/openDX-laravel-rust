@@ -44,8 +44,16 @@ struct DetailProp {
 #[derive(Deserialize)]
 struct ListItemProp {
     id: Uuid,
+    title: String,
+    day_total: String,
     payment_method: Option<String>,
     tags: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct TotalsProp {
+    paid_total: String,
+    paid_count: i64,
 }
 
 fn jpeg_segment(marker: u8, payload: &[u8]) -> Vec<u8> {
@@ -399,4 +407,228 @@ async fn multipart_upload_handles_single_tag_multiple_tags_and_clearing_all_tags
     assert!(after_clear.tags.is_empty());
 
     cleanup_user(user.id).await;
+}
+
+#[laravel::test]
+async fn tag_search_tag_filter_combined_totals_isolation_and_summary_exclusion(app: Application) {
+    let user_a = create_test_user("tagflt_a").await;
+    let user_b = create_test_user("tagflt_b").await;
+    let cat_a = first_active_category(user_a.id).await;
+    let cat_b = first_active_category(user_b.id).await;
+
+    let create_tx = |user: &app::auth::model::User,
+                     cat: Uuid,
+                     title: &'static str,
+                     amount: &'static str,
+                     spent_at: &'static str,
+                     tags: Vec<&'static str>| {
+        app.post("/transactions").acting_as(user).json(&CreatePayload {
+            title,
+            amount,
+            category_id: cat.to_string(),
+            spent_at,
+            note: "",
+            payment_method: "",
+            tags,
+        })
+    };
+
+    // Dec 8 (same local day): two "Work" expenses + one "Workout" + one untagged
+    create_tx(
+        &user_a,
+        cat_a,
+        "Morning Coffee",
+        "100.00",
+        "2026-12-08T02:00:00Z",
+        vec!["Work", "Starbucks"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+    create_tx(
+        &user_a,
+        cat_a,
+        "Team Lunch",
+        "250.00",
+        "2026-12-08T05:00:00Z",
+        vec!["work"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+    create_tx(
+        &user_a,
+        cat_a,
+        "Gym Shake",
+        "80.00",
+        "2026-12-08T10:00:00Z",
+        vec!["Workout"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+    create_tx(
+        &user_a,
+        cat_a,
+        "Wildcard Exact",
+        "50.00",
+        "2026-12-08T11:00:00Z",
+        vec!["100% Arabica", "a_b"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+    create_tx(
+        &user_a,
+        cat_a,
+        "Wildcard Noise",
+        "40.00",
+        "2026-12-08T12:00:00Z",
+        vec!["1000 Arabica", "axb"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+
+    // Previous month (Nov 15): "Work" coffee expense (must appear in combined search+tag, not Dec period)
+    create_tx(
+        &user_a,
+        cat_a,
+        "Airport Coffee",
+        "150.00",
+        "2026-11-15T03:00:00Z",
+        vec!["WORK"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+
+    // Trashed "Work" coffee expense (BR-08: must never appear)
+    create_tx(
+        &user_a,
+        cat_a,
+        "Trashed Coffee",
+        "99.00",
+        "2026-12-08T06:00:00Z",
+        vec!["Work"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+    let trashed_id: Uuid =
+        db::query!("SELECT id FROM transactions WHERE user_id = {user_a.id} AND title = 'Trashed Coffee' LIMIT 1")
+            .scalar()
+            .await
+            .unwrap()
+            .unwrap();
+    app.delete(format!("/transactions/{trashed_id}"))
+        .acting_as(&user_a)
+        .await
+        .assert_redirect_to("/transactions");
+
+    // Other user's "Work" coffee expense (BR-07: must never leak to user_a)
+    create_tx(
+        &user_b,
+        cat_b,
+        "Other User Coffee",
+        "500.00",
+        "2026-12-08T04:00:00Z",
+        vec!["Work", "Starbucks"],
+    )
+    .await
+    .assert_redirect_to("/transactions");
+
+    // 1. Search matches tags partially and case-insensitively (FR-RP-05, FR-RP-08)
+    let search_tag = app.get("/transactions?q=star").acting_as(&user_a).await;
+    search_tag.assert_ok();
+    search_tag
+        .assert_inertia()
+        .satisfies::<bool>("isSearching", |v| v)
+        .satisfies::<Vec<ListItemProp>>("transactions.data", |items| {
+            items.len() == 1 && items[0].title == "Morning Coffee"
+        })
+        .satisfies::<TotalsProp>("totals", |totals| {
+            totals.paid_total == "100.00" && totals.paid_count == 1
+        });
+
+    // 2. Search escapes LIKE wildcards (`%` and `_`) inside tag search
+    let pct_search = app.get("/transactions?q=100%25").acting_as(&user_a).await;
+    pct_search.assert_ok();
+    pct_search
+        .assert_inertia()
+        .satisfies::<Vec<ListItemProp>>("transactions.data", |items| {
+            items.len() == 1 && items[0].title == "Wildcard Exact"
+        });
+
+    let underscore_search = app.get("/transactions?q=a_b").acting_as(&user_a).await;
+    underscore_search.assert_ok();
+    underscore_search
+        .assert_inertia()
+        .satisfies::<Vec<ListItemProp>>("transactions.data", |items| {
+            items.len() == 1 && items[0].title == "Wildcard Exact"
+        });
+
+    // 3. Exact case-insensitive tag filter within period (FR-RP-07): excludes "Workout", Nov "WORK", Trash, user_b
+    let period_tag = app
+        .get("/transactions?period=month&date=2026-12-08&tag=WORK")
+        .acting_as(&user_a)
+        .await;
+    period_tag.assert_ok();
+    period_tag
+        .assert_inertia()
+        .satisfies::<bool>("isSearching", |v| !v)
+        .satisfies::<String>("activeTag", |v| v == "WORK")
+        .satisfies::<Vec<ListItemProp>>("transactions.data", |items| {
+            items.len() == 2
+                && items
+                    .iter()
+                    .any(|i| i.title == "Morning Coffee" && i.day_total == "350.00")
+                && items.iter().any(|i| i.title == "Team Lunch" && i.day_total == "350.00")
+        })
+        .satisfies::<TotalsProp>("totals", |totals| {
+            totals.paid_total == "350.00" && totals.paid_count == 2
+        });
+
+    // 4. Combined search + tag filter spans ALL dates (FR-RP-09) and updates totals
+    let combined = app
+        .get("/transactions?period=day&date=2026-12-08&q=coffee&tag=work")
+        .acting_as(&user_a)
+        .await;
+    combined.assert_ok();
+    combined
+        .assert_inertia()
+        .satisfies::<bool>("isSearching", |v| v)
+        .satisfies::<String>("activeTag", |v| v == "work")
+        .satisfies::<Vec<ListItemProp>>("transactions.data", |items| {
+            items.len() == 2
+                && items
+                    .iter()
+                    .any(|i| i.title == "Morning Coffee" && i.day_total == "100.00")
+                && items
+                    .iter()
+                    .any(|i| i.title == "Airport Coffee" && i.day_total == "150.00")
+        })
+        .satisfies::<TotalsProp>("totals", |totals| {
+            totals.paid_total == "250.00" && totals.paid_count == 2
+        });
+
+    // 5. Invalid ?tag (>50 chars) surfaces tagError and falls back without filtering
+    let long_tag = "z".repeat(51);
+    let invalid_tag = app
+        .get(format!("/transactions?period=month&date=2026-12-08&tag={long_tag}"))
+        .acting_as(&user_a)
+        .await;
+    invalid_tag.assert_ok();
+    invalid_tag
+        .assert_inertia()
+        .satisfies::<String>("tagError", |v| v == "Tag filter must be up to 50 characters.")
+        .satisfies::<TotalsProp>("totals", |totals| {
+            totals.paid_total == "520.00" && totals.paid_count == 5
+        });
+
+    // 6. SCR-04 Summary is unaffected by tags (FR-TG-03)
+    let summary = app
+        .get("/summary?period=month&date=2026-12-08&tag=work")
+        .acting_as(&user_a)
+        .await;
+    summary.assert_ok();
+    summary.assert_inertia().satisfies::<TotalsProp>("totals", |totals| {
+        totals.paid_total == "520.00" && totals.paid_count == 5
+    });
+
+    cleanup_user(user_a.id).await;
+    cleanup_user(user_b.id).await;
 }

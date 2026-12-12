@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use crate::reports::period::DateRange;
 
 use super::model::{DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem};
+use super::search::like_contains_pattern;
 
 /// Number of transactions loaded per infinite-scroll page (FR-TX-10).
 pub const PAGE_SIZE: u64 = 30;
@@ -23,11 +24,21 @@ pub fn pending_condition() -> Condition {
     db::raw!("(t.spent_at IS NULL AND t.due_at > now())").into()
 }
 
-/// Case-insensitive partial match across `title` and `note` (FR-RP-05, FR-RP-08).
-/// Built on `Expr::contains`, which generates PostgreSQL `ILIKE ... ESCAPE '\'` and escapes `\`, `%`, `_`.
-/// Kept as a composable query-builder `Condition` so Phase 5 tag filters can be combined cleanly (FR-RP-09).
+/// Case-insensitive partial match across `title`, `note`, and `tags` (FR-RP-05, FR-RP-08).
+/// Uses `Expr::contains` on `title`/`note` and an escaped `ILIKE` subquery on `unnest(t.tags)`.
 pub fn search_condition(term: &str) -> Condition {
-    col("t.title").contains(term) | col("t.note").contains(term)
+    let pattern = like_contains_pattern(term);
+    let escape = "\\";
+    col("t.title").contains(term)
+        | col("t.note").contains(term)
+        | Condition::from(db::raw!(
+            "EXISTS (SELECT 1 FROM unnest(t.tags) AS tag WHERE tag ILIKE {pattern} ESCAPE {escape})"
+        ))
+}
+
+/// Case-insensitive exact tag match (FR-RP-07, data-model.md).
+pub fn tag_condition(tag: &str) -> Condition {
+    db::raw!("EXISTS (SELECT 1 FROM unnest(t.tags) AS tag WHERE lower(tag) = lower({tag}))").into()
 }
 
 pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
@@ -76,10 +87,17 @@ pub async fn list_page_in_range(
     user_id: Uuid,
     timezone: &str,
     range: &DateRange,
+    active_tag: Option<&str>,
 ) -> laravel::Result<CursorPaginator<TransactionListRow>> {
-    base_list_query(user_id, timezone)
+    let mut query = base_list_query(user_id, timezone)
         .filter(col("t.effective_at").ge(range.start_utc))
-        .filter(col("t.effective_at").lt(range.end_utc))
+        .filter(col("t.effective_at").lt(range.end_utc));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    query
         .order_by(col("cursor_effective_at").desc())
         .order_by(col("t.id").desc())
         .cursor_paginate::<TransactionListRow>(PAGE_SIZE)
@@ -90,9 +108,15 @@ pub async fn list_page_search(
     user_id: Uuid,
     timezone: &str,
     term: &str,
+    active_tag: Option<&str>,
 ) -> laravel::Result<CursorPaginator<TransactionListRow>> {
-    base_list_query(user_id, timezone)
-        .filter(search_condition(term))
+    let mut query = base_list_query(user_id, timezone).filter(search_condition(term));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    query
         .order_by(col("cursor_effective_at").desc())
         .order_by(col("t.id").desc())
         .cursor_paginate::<TransactionListRow>(PAGE_SIZE)
@@ -107,6 +131,7 @@ pub async fn daily_totals_for_days(
     timezone: &str,
     day_windows: &[(Timestamp, Timestamp)],
     search_term: Option<&str>,
+    active_tag: Option<&str>,
 ) -> laravel::Result<Vec<DailyTotal>> {
     let select: [Selection; 2] = [
         db::raw!("to_char(t.effective_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("local_date"),
@@ -127,6 +152,10 @@ pub async fn daily_totals_for_days(
 
     if let Some(term) = search_term {
         query = query.filter(search_condition(term));
+    }
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
     }
 
     query.group_by(["local_date"]).get::<DailyTotal>().await

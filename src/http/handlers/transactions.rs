@@ -15,6 +15,7 @@ pub struct TransactionsQuery {
     from: Option<String>,
     to: Option<String>,
     q: Option<String>,
+    tag: Option<String>,
 }
 
 #[laravel::input]
@@ -59,6 +60,7 @@ pub async fn index(user: Authenticated<User>, Query(query): Query<TransactionsQu
             to: query.to.as_deref(),
         },
         query.q.as_deref(),
+        query.tag.as_deref(),
     )
     .await?;
 
@@ -68,6 +70,8 @@ pub async fn index(user: Authenticated<User>, Query(query): Query<TransactionsQu
     let page_tz = ctx.timezone.clone();
     let page_search = ctx.active_search.clone();
     let totals_search = ctx.active_search;
+    let page_tag = ctx.active_tag.clone();
+    let totals_tag = ctx.active_tag.clone();
 
     Ok(inertia::render(
         "Transactions",
@@ -76,13 +80,15 @@ pub async fn index(user: Authenticated<User>, Query(query): Query<TransactionsQu
             filters => ctx.filters,
             searchQuery => ctx.search_query,
             isSearching => is_searching,
+            activeTag => ctx.active_tag,
             filterError => ctx.filter_error,
             searchError => ctx.search_error,
+            tagError => ctx.tag_error,
             totals => inertia::lazy(move || async move {
-                service::list_totals(user_id, &range, totals_search.as_deref()).await
+                service::list_totals(user_id, &range, totals_search.as_deref(), totals_tag.as_deref()).await
             }),
             transactions => inertia::scroll_with(move || async move {
-                service::list_page(user_id, &page_tz, &range, page_search.as_deref()).await
+                service::list_page(user_id, &page_tz, &range, page_search.as_deref(), page_tag.as_deref()).await
             })
             .match_on("data.id"),
         },
