@@ -60,28 +60,75 @@ const FALLBACK_TIMEZONES = [
     'UTC',
 ];
 
-/** Returns IANA timezone identifiers supported by the runtime, always including `currentTimezone`. */
-export function supportedTimezones(currentTimezone: string): string[] {
-    let zones: string[] = FALLBACK_TIMEZONES;
+/**
+ * Resolves an IANA timezone name to the runtime's canonical identity so legacy link aliases
+ * (e.g. `Asia/Calcutta` vs `Asia/Kolkata`, `Etc/UTC` vs `UTC`) compare equal.
+ */
+export function resolveTimezoneIdentity(zone: string): string {
+    const trimmed = zone.trim();
+    if (!trimmed) {
+        return '';
+    }
     try {
-        if (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') {
-            const supported = Intl.supportedValuesOf('timeZone');
-            if (supported.length > 0) {
-                zones = supported;
-            }
-        }
+        return new Intl.DateTimeFormat('en', { timeZone: trimmed }).resolvedOptions().timeZone;
     } catch {
-        zones = FALLBACK_TIMEZONES;
+        return trimmed;
+    }
+}
+
+export function sameTimezone(a: string | null | undefined, b: string | null | undefined): boolean {
+    if (!a || !b) {
+        return false;
+    }
+    const idA = resolveTimezoneIdentity(a);
+    const idB = resolveTimezoneIdentity(b);
+    return idA.length > 0 && idA === idB;
+}
+
+/** Finds the option in `options` whose resolved timezone identity matches `target`, falling back to `target`. */
+export function matchingTimezoneOption(options: readonly string[], target: string): string {
+    return options.find((option) => sameTimezone(option, target)) ?? target;
+}
+
+/**
+ * Returns IANA timezone options deduplicated by resolved timezone identity so legacy alias names
+ * never appear alongside the user's stored zone while keeping `currentTimezone` selectable.
+ */
+export function supportedTimezones(currentTimezone: string, rawZones?: readonly string[]): string[] {
+    let zones: readonly string[] = rawZones ?? FALLBACK_TIMEZONES;
+    if (!rawZones) {
+        try {
+            if (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') {
+                const supported = Intl.supportedValuesOf('timeZone');
+                if (supported.length > 0) {
+                    zones = supported;
+                }
+            }
+        } catch {
+            zones = FALLBACK_TIMEZONES;
+        }
     }
 
-    const unique = new Set(zones);
-    if (currentTimezone.trim()) {
-        unique.add(currentTimezone.trim());
+    const byIdentity = new Map<string, string>();
+    const addIfAbsent = (zone: string) => {
+        const trimmed = zone.trim();
+        if (!trimmed) {
+            return;
+        }
+        const identity = resolveTimezoneIdentity(trimmed);
+        if (!byIdentity.has(identity)) {
+            byIdentity.set(identity, trimmed);
+        }
+    };
+
+    // Keep the stored timezone value first so `<select>` always stays bound to the user's saved zone.
+    addIfAbsent(currentTimezone);
+    for (const zone of zones) {
+        addIfAbsent(zone);
     }
-    if (!unique.has('UTC')) {
-        unique.add('UTC');
-    }
-    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+    addIfAbsent('UTC');
+
+    return Array.from(byIdentity.values()).sort((a, b) => a.localeCompare(b));
 }
 
 export function detectDeviceTimezone(): string | null {

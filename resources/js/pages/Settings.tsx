@@ -6,6 +6,8 @@ import { LOCALE_OPTIONS, useI18n } from '../i18n';
 import {
     detectDeviceTimezone,
     LOCALE_LABEL_KEYS,
+    matchingTimezoneOption,
+    sameTimezone,
     SETTINGS_HUB_LINKS,
     supportedTimezones,
     THEME_LABEL_KEYS,
@@ -37,7 +39,7 @@ export default function Settings({ timezone }: Props) {
 
     function useDeviceTimezone() {
         if (deviceTimezone) {
-            form.setData('timezone', deviceTimezone);
+            form.setData('timezone', matchingTimezoneOption(timezoneOptions, deviceTimezone));
         }
     }
 
@@ -110,7 +112,7 @@ export default function Settings({ timezone }: Props) {
                                 <button
                                     type="button"
                                     className="btn"
-                                    disabled={form.processing || form.data.timezone === deviceTimezone}
+                                    disabled={form.processing || sameTimezone(form.data.timezone, deviceTimezone)}
                                     onClick={useDeviceTimezone}
                                 >
                                     {t('settings.timezone.useDevice', { timezone: deviceTimezone })}
