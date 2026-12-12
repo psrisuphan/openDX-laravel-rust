@@ -1,0 +1,83 @@
+name: CI
+
+on:
+    pull_request:
+    push:
+        branches: [master]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+    CARGO_TERM_COLOR: always
+    # Matches the service container below; `.env` is generated from `.env.example` with this URL.
+    DATABASE_URL: postgres://opendx:opendx@127.0.0.1:5432/opendx
+
+jobs:
+    checks:
+        # Branch protection requires this check name: keep it stable.
+        name: Checks
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+
+        services:
+            postgres:
+                image: postgres:17
+                env:
+                    POSTGRES_USER: opendx
+                    POSTGRES_PASSWORD: opendx
+                    POSTGRES_DB: opendx
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U opendx -d opendx"
+                    --health-interval 2s
+                    --health-timeout 5s
+                    --health-retries 15
+
+        steps:
+            - uses: actions/checkout@v4
+
+            # rustup (preinstalled) installs the toolchain pinned in rust-toolchain.toml on first use.
+            - name: Install Rust toolchain
+              run: rustup show active-toolchain || rustup toolchain install
+
+            - uses: Swatinem/rust-cache@v2
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install frontend dependencies
+              run: npm ci
+
+            - name: Prepare environment
+              run: |
+                  sed "s|^DATABASE_URL=.*|DATABASE_URL=${DATABASE_URL}|; s|^APP_ENV=.*|APP_ENV=testing|" .env.example > .env
+                  cargo run --locked -- key:generate
+
+            - name: Migrate database
+              run: cargo run --locked -- migrate --force
+
+            - name: Build frontend
+              run: npm run build
+
+            - name: cargo fmt
+              run: cargo fmt --check
+
+            - name: cargo clippy
+              run: cargo clippy --locked --all-targets -- -D warnings
+
+            - name: cargo test
+              run: cargo test --locked
+
+            - name: Type check
+              run: npm run types:check
+
+            - name: Lint and format check
+              run: npm run check
