@@ -2,14 +2,26 @@
 # Multi-stage build (design-notes §5): a release binary plus built assets on a small runtime image,
 # which keeps cold starts fast on scale-to-zero hosting (NFR-11).
 
-FROM rust:1.99.0-bookworm AS server
+# cargo-chef splits dependency compilation into its own layer. BuildKit cache mounts are not exported
+# to the CI layer cache, so without this every source change recompiled all dependencies from scratch.
+FROM rust:1.99.0-bookworm AS chef
+RUN cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /app
-COPY rust-toolchain.toml Cargo.toml Cargo.lock build.rs ./
+COPY rust-toolchain.toml ./
+
+FROM chef AS planner
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY src src
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS server
+# Reused from cache until Cargo.toml / Cargo.lock change.
+COPY --from=planner /app/recipe.json recipe.json
+RUN cargo chef cook --release --locked --recipe-path recipe.json
+COPY Cargo.toml Cargo.lock build.rs ./
 COPY src src
 COPY database database
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
-    cargo build --release --locked \
+RUN cargo build --release --locked \
     && cp target/release/opendx /usr/local/bin/opendx
 
 FROM node:24-bookworm-slim AS assets
