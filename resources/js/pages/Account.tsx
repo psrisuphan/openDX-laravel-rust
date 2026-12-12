@@ -1,11 +1,9 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
-import { deleteAccountDialogCopy, logoutAllDialogCopy, PASSWORD_RULE, type SharedPageProps } from '../auth';
+import { accountDialogCopy, PASSWORD_RULE, type AccountConfirm, type SharedPageProps } from '../auth';
 import { ConfirmDialog, FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
-
-type AccountConfirm = 'logout-all' | 'delete-account' | null;
 
 export default function Account() {
     const { props } = usePage();
@@ -65,12 +63,7 @@ export default function Account() {
         }
     }
 
-    const dialogCopy =
-        confirming === 'logout-all'
-            ? logoutAllDialogCopy()
-            : confirming === 'delete-account'
-              ? deleteAccountDialogCopy(user?.username ?? '')
-              : null;
+    const dialogCopy = accountDialogCopy(confirming, user?.username ?? '');
 
     return (
         <Workspace title="Account">

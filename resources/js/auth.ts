@@ -40,3 +40,15 @@ export function deleteAccountDialogCopy(username: string): AccountDialogCopy {
         confirmLabel: 'Delete account permanently',
     };
 }
+
+export type AccountConfirm = 'logout-all' | 'delete-account' | null;
+
+export function accountDialogCopy(confirming: AccountConfirm, username: string): AccountDialogCopy | null {
+    if (confirming === 'logout-all') {
+        return logoutAllDialogCopy();
+    }
+    if (confirming === 'delete-account') {
+        return deleteAccountDialogCopy(username);
+    }
+    return null;
+}
