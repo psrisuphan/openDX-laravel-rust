@@ -41,7 +41,7 @@ npm run dev
 
 Open [localhost:8000](http://localhost:8000). The health endpoint is [localhost:8000/up](http://localhost:8000/up).
 
-Compose exposes a development-only PostgreSQL instance on `127.0.0.1:55432`. The initial migration creates the framework's cache tables. The scaffold stores local sessions in files until the shared account and session schema is implemented. Use `docker compose stop db` to stop PostgreSQL and retain its data.
+Compose exposes a development-only PostgreSQL instance on `127.0.0.1:55432`. Migrations create the framework cache tables plus the shared expense and authentication tables (`users`, `sessions`, `refresh_tokens`, `categories`, `transactions`). Use `docker compose stop db` to stop PostgreSQL and retain its data.
 
 ```sh
 cargo fmt --check

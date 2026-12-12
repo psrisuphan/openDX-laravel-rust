@@ -78,4 +78,12 @@
     .alert-banner {
         @apply rounded-md border border-amber-600 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400 dark:bg-amber-950/40 dark:text-amber-100;
     }
+
+    .status-banner {
+        @apply rounded-md border border-emerald-700 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-100;
+    }
+
+    .auth-shell {
+        @apply mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 py-10;
+    }
 }

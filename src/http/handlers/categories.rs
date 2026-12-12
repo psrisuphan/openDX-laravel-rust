@@ -1,9 +1,10 @@
+use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 
+use crate::auth::model::User;
 use crate::categories::{catalog, repository, service};
-use crate::demo::USER_ID;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -15,8 +16,8 @@ pub struct CategoryInput {
     color: String,
 }
 
-pub async fn index() -> laravel::Result<Page> {
-    let categories = repository::list(USER_ID).await?;
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    let categories = repository::list(user.id).await?;
     Ok(inertia::render(
         "Categories",
         props! {
@@ -28,17 +29,21 @@ pub async fn index() -> laravel::Result<Page> {
     ))
 }
 
-pub async fn store(Valid(input): Valid<CategoryInput>) -> laravel::Result<Redirect> {
-    save(None, input).await
+pub async fn store(user: Authenticated<User>, Valid(input): Valid<CategoryInput>) -> laravel::Result<Redirect> {
+    save(user.id, None, input).await
 }
 
-pub async fn update(Params(id): Params<Uuid>, Valid(input): Valid<CategoryInput>) -> laravel::Result<Redirect> {
-    save(Some(id), input).await
+pub async fn update(
+    user: Authenticated<User>,
+    Params(id): Params<Uuid>,
+    Valid(input): Valid<CategoryInput>,
+) -> laravel::Result<Redirect> {
+    save(user.id, Some(id), input).await
 }
 
-async fn save(id: Option<Uuid>, input: CategoryInput) -> laravel::Result<Redirect> {
+async fn save(user_id: Uuid, id: Option<Uuid>, input: CategoryInput) -> laravel::Result<Redirect> {
     service::save(
-        USER_ID,
+        user_id,
         id,
         input.name.as_deref().unwrap_or_default(),
         &input.icon,
@@ -48,12 +53,12 @@ async fn save(id: Option<Uuid>, input: CategoryInput) -> laravel::Result<Redirec
     Ok(Redirect::to("/categories"))
 }
 
-pub async fn hide(Params(id): Params<Uuid>) -> laravel::Result<Redirect> {
-    service::set_hidden(USER_ID, id, true).await?;
+pub async fn hide(user: Authenticated<User>, Params(id): Params<Uuid>) -> laravel::Result<Redirect> {
+    service::set_hidden(user.id, id, true).await?;
     Ok(Redirect::to("/categories"))
 }
 
-pub async fn unhide(Params(id): Params<Uuid>) -> laravel::Result<Redirect> {
-    service::set_hidden(USER_ID, id, false).await?;
+pub async fn unhide(user: Authenticated<User>, Params(id): Params<Uuid>) -> laravel::Result<Redirect> {
+    service::set_hidden(user.id, id, false).await?;
     Ok(Redirect::to("/categories"))
 }

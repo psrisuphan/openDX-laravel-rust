@@ -2436,10 +2436,17 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 name = "opendx"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "hmac",
  "laravel-rust",
  "mimalloc",
+ "rand 0.10.5",
  "serde",
+ "sha1",
+ "sha2",
+ "subtle",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
