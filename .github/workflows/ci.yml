@@ -67,7 +67,10 @@ jobs:
             - name: Build frontend
               run: npm run build
 
+            # PRs restore master's cache but never save their own, so they cannot evict it (10 GB repo quota).
             - uses: Swatinem/rust-cache@v2
+              with:
+                  save-if: ${{ github.ref == 'refs/heads/master' }}
 
             - name: Prepare environment
               run: |
