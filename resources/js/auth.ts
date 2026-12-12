@@ -1,3 +1,5 @@
+import type { Category, DefaultCategory } from './categories';
+
 export interface AuthUser {
     id: string;
     username: string;
@@ -10,6 +12,8 @@ export interface SharedPageProps {
     auth?: {
         user: AuthUser | null;
     };
+    categories?: Category[] | null;
+    defaults?: DefaultCategory[];
 }
 
 export const USERNAME_RULE = '3–30 characters: lowercase letters (a–z), numbers (0–9), underscore (_), or dot (.).';

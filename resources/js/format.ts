@@ -11,12 +11,23 @@ export function formatThb(amount: string): string {
     return `฿${thbFormatter.format(parsed)}`;
 }
 
+/**
+ * Milliseconds since the epoch for a UTC calendar date and time. `Date.UTC` treats years 0–99 as
+ * 1900–1999, so the full year is set explicitly to keep every stored year (search shows all dates).
+ */
+export function utcMillis(year: number, monthIndex: number, day: number, hours = 0, minutes = 0, seconds = 0): number {
+    const date = new Date(0);
+    date.setUTCFullYear(year, monthIndex, day);
+    date.setUTCHours(hours, minutes, seconds, 0);
+    return date.getTime();
+}
+
 export function formatDateHeading(localDate: string): string {
     const [year, month, day] = localDate.split('-').map(Number);
     if (!year || !month || !day) {
         return localDate;
     }
-    const date = new Date(Date.UTC(year, month - 1, day));
+    const date = new Date(utcMillis(year, month - 1, day));
     return new Intl.DateTimeFormat(undefined, {
         weekday: 'short',
         year: 'numeric',
@@ -82,7 +93,7 @@ export function dateTimeLocalToIso(localValue: string, timezone: string): string
         return localValue;
     }
     const [, y, m, d, hh, mm] = match;
-    const naiveUtcMs = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), 0);
+    const naiveUtcMs = utcMillis(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm));
     // The offset at the naive instant can differ from the offset at the real instant near a DST
     // transition, so re-sample it at the first guess and correct once.
     const firstOffset = timezoneOffsetMinutes(new Date(naiveUtcMs), timezone);
@@ -105,6 +116,6 @@ function timezoneOffsetMinutes(date: Date, timezone: string): number {
     }).formatToParts(date);
 
     const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
-    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    const asUtc = utcMillis(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
     return Math.round((asUtc - date.getTime()) / 60_000);
 }

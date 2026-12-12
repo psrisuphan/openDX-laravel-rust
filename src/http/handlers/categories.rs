@@ -4,7 +4,8 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::auth::model::User;
-use crate::categories::{catalog, repository, service};
+use crate::categories::{catalog, service};
+use crate::http::middleware::REFRESH_CATEGORIES_KEY;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -16,17 +17,14 @@ pub struct CategoryInput {
     color: String,
 }
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    let categories = repository::list(user.id).await?;
-    Ok(inertia::render(
+pub async fn index(_user: Authenticated<User>) -> Page {
+    inertia::render(
         "Categories",
         props! {
-            categories,
-            defaults => catalog::DEFAULTS,
             icons => catalog::ICONS,
             colors => catalog::COLORS,
         },
-    ))
+    )
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<CategoryInput>) -> laravel::Result<Redirect> {
@@ -50,15 +48,15 @@ async fn save(user_id: Uuid, id: Option<Uuid>, input: CategoryInput) -> laravel:
         &input.color,
     )
     .await?;
-    Ok(Redirect::to("/categories"))
+    Ok(Redirect::to("/categories").with(REFRESH_CATEGORIES_KEY, true))
 }
 
 pub async fn hide(user: Authenticated<User>, Params(id): Params<Uuid>) -> laravel::Result<Redirect> {
     service::set_hidden(user.id, id, true).await?;
-    Ok(Redirect::to("/categories"))
+    Ok(Redirect::to("/categories").with(REFRESH_CATEGORIES_KEY, true))
 }
 
 pub async fn unhide(user: Authenticated<User>, Params(id): Params<Uuid>) -> laravel::Result<Redirect> {
     service::set_hidden(user.id, id, false).await?;
-    Ok(Redirect::to("/categories"))
+    Ok(Redirect::to("/categories").with(REFRESH_CATEGORIES_KEY, true))
 }

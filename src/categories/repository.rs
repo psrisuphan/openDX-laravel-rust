@@ -12,16 +12,6 @@ pub async fn list(user_id: Uuid) -> laravel::Result<Vec<Category>> {
     .await
 }
 
-pub async fn list_selectable(user_id: Uuid, include_id: Option<Uuid>) -> laravel::Result<Vec<Category>> {
-    db::query!(
-        "SELECT id, key, name, icon, color, is_hidden FROM categories
-        WHERE user_id = {user_id} AND (NOT is_hidden OR id = {include_id})
-        ORDER BY COALESCE(name, key), id"
-    )
-    .select_as()
-    .await
-}
-
 pub async fn find(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Category>> {
     db::query!(
         "SELECT id, key, name, icon, color, is_hidden FROM categories

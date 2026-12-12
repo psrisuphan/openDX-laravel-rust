@@ -253,3 +253,87 @@ async fn names_matching_default_category_labels_are_rejected(app: Application) {
 
     cleanup_user(user.id).await;
 }
+
+#[laravel::test]
+async fn categories_once_prop_omits_when_cached_isolates_users_and_refreshes_on_mutation(app: Application) {
+    let user_a = create_test_user("catoncea").await;
+    let user_b = create_test_user("catonceb").await;
+
+    // First full visit sends `categories` + `defaults` and registers per-user once key
+    let initial = app.get("/transactions").acting_as(&user_a).await;
+    initial.assert_ok();
+    let initial_page = initial.assert_inertia();
+    initial_page.has_count("categories", 12).has_count("defaults", 12);
+    let version = initial_page.page().version.clone();
+    let user_a_key = format!("categories:{}", user_a.id);
+    assert!(initial_page.page().metadata.once_props.contains_key(&user_a_key));
+    assert!(initial_page.page().metadata.once_props.contains_key("defaults"));
+
+    // Same user navigating with X-Inertia-Except-Once-Props omits both once props
+    let cached = app
+        .get("/categories")
+        .acting_as(&user_a)
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", &version)
+        .header("X-Inertia-Except-Once-Props", format!("{user_a_key},defaults"))
+        .await;
+    cached.assert_ok();
+    cached.assert_inertia().missing("categories").missing("defaults");
+
+    // Different user sending user A's once key still receives their own categories (per-user key)
+    let other_user = app
+        .get("/transactions")
+        .acting_as(&user_b)
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", &version)
+        .header("X-Inertia-Except-Once-Props", format!("{user_a_key},defaults"))
+        .await;
+    other_user.assert_ok();
+    let other_page = other_user.assert_inertia();
+    other_page.has_count("categories", 12).missing("defaults");
+    let user_b_key = format!("categories:{}", user_b.id);
+    assert!(other_page.page().metadata.once_props.contains_key(&user_b_key));
+
+    // Mutating a category flashes refresh so the redirected Inertia visit resends fresh categories
+    let created = app
+        .post("/categories")
+        .acting_as(&user_a)
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", &version)
+        .json(&CategoryPayload {
+            name: "Fresh Once Cat",
+            icon: "food",
+            color: "amber",
+        })
+        .await;
+    created.assert_redirect_to("/categories");
+
+    let refreshed = app
+        .get("/categories")
+        .acting_as(&user_a)
+        .with_cookies_from(&created)
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", &version)
+        .header("X-Inertia-Except-Once-Props", format!("{user_a_key},defaults"))
+        .await;
+    refreshed.assert_ok();
+    refreshed
+        .assert_inertia()
+        .has_count("categories", 13)
+        .missing("defaults");
+
+    // Next visit without mutation omits categories again
+    let cached_again = app
+        .get("/transactions")
+        .acting_as(&user_a)
+        .with_cookies_from(&refreshed)
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Version", &version)
+        .header("X-Inertia-Except-Once-Props", format!("{user_a_key},defaults"))
+        .await;
+    cached_again.assert_ok();
+    cached_again.assert_inertia().missing("categories").missing("defaults");
+
+    cleanup_user(user_a.id).await;
+    cleanup_user(user_b.id).await;
+}

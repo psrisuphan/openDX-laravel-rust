@@ -19,6 +19,25 @@ export interface CategoryGroups {
     hidden: Category[];
 }
 
+export const CATEGORY_COLORS: Record<string, string> = {
+    amber: '#d97706',
+    blue: '#2563eb',
+    rose: '#e11d48',
+    violet: '#7c3aed',
+    teal: '#0d9488',
+    red: '#dc2626',
+    indigo: '#4f46e5',
+    purple: '#9333ea',
+    lime: '#65a30d',
+    pink: '#db2777',
+    cyan: '#0891b2',
+    slate: '#64748b',
+};
+
+export function categoryColorHex(color: string): string {
+    return CATEGORY_COLORS[color] ?? CATEGORY_COLORS.slate;
+}
+
 export function categoryLabel(category: Pick<Category, 'key' | 'name'>, defaults: DefaultCategory[]): string {
     if (category.name !== null) {
         return category.name;
@@ -33,6 +52,11 @@ export function groupCategories(categories: Category[]): CategoryGroups {
         active: categories.filter((category) => !category.is_hidden),
         hidden: categories.filter((category) => category.is_hidden),
     };
+}
+
+/** Excludes hidden categories from selectors unless keeping an existing transaction's category (BR-08). */
+export function selectableCategories(categories: Category[], currentCategoryId: string | null): Category[] {
+    return categories.filter((category) => !category.is_hidden || category.id === currentCategoryId);
 }
 
 export function findHiddenCategoryByName(

@@ -4,7 +4,6 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::auth::model::User;
-use crate::categories::catalog;
 use crate::transactions::service;
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
@@ -14,7 +13,6 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         props! {
             timezone,
             items,
-            defaults => catalog::DEFAULTS,
         },
     ))
 }

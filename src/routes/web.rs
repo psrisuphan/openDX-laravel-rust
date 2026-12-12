@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, auth, categories, transactions, trash};
+use crate::http::handlers::{account, auth, categories, summary, transactions, trash};
 
 pub fn routes(route: &mut Router) {
     route.get("/", auth::home);
@@ -34,6 +34,8 @@ pub fn routes(route: &mut Router) {
         route.put("/categories/{id}", categories::update);
         route.post("/categories/{id}/hide", categories::hide);
         route.post("/categories/{id}/unhide", categories::unhide);
+
+        route.get("/summary", summary::show);
 
         route.get("/transactions", transactions::index);
         route.get("/transactions/create", transactions::create);
