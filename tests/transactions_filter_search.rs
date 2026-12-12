@@ -411,3 +411,40 @@ async fn search_matches_title_and_note_case_insensitively_across_all_dates_and_v
     cleanup_user(user_a.id).await;
     cleanup_user(user_b.id).await;
 }
+
+#[laravel::test]
+async fn search_day_totals_stay_exact_when_a_page_holds_out_of_range_years(app: Application) {
+    let user = create_test_user("txsrchyr").await;
+    let category = first_active_category(user.id).await;
+
+    // Two matching items on 2026-12-10 (Asia/Bangkok) and one far-future item stored with year 2500.
+    insert_paid(user.id, category, "Stardust A", "10.00", "2026-12-10T01:00:00Z", None).await;
+    insert_paid(user.id, category, "Stardust B", "15.00", "2026-12-10T03:00:00Z", None).await;
+    insert_paid(
+        user.id,
+        category,
+        "Stardust future",
+        "7.00",
+        "2500-06-01T00:00:00Z",
+        None,
+    )
+    .await;
+
+    let response = app.get("/transactions?q=stardust").acting_as(&user).await;
+    response.assert_ok();
+    response
+        .assert_inertia()
+        .equals("isSearching", true)
+        .has_count("transactions.data", 3)
+        .satisfies("transactions.data", |items: Vec<TxItem>| {
+            assert_eq!(items[0].title, "Stardust future");
+            assert_eq!(items[0].local_date, "2500-06-01");
+            assert_eq!(items[0].day_total, "7.00");
+            // FR-TX-09: both 2026-12-10 rows show the full matching day total, not their own amount.
+            assert_eq!(items[1].day_total, "25.00");
+            assert_eq!(items[2].day_total, "25.00");
+            true
+        });
+
+    cleanup_user(user.id).await;
+}

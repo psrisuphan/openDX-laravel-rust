@@ -92,27 +92,31 @@ pub async fn list_page_search(
         .await
 }
 
-/// Computes full-day Paid totals for every local date in `[start_utc, end_utc)` matching the active filter
-/// (FR-TX-09: totals reflect all matching items of each day, not just items loaded on the current page).
-pub async fn daily_totals_for_window(
+/// Full-day Paid totals for the given local days, each a half-open UTC window `[start, end)`,
+/// counting every row that matches the active filter (FR-TX-09: totals reflect all matching items of
+/// each day, not just items loaded on the current page). Only the days on the page are scanned.
+pub async fn daily_totals_for_days(
     user_id: Uuid,
     timezone: &str,
-    start_utc: Timestamp,
-    end_utc: Timestamp,
+    day_windows: &[(Timestamp, Timestamp)],
     search_term: Option<&str>,
 ) -> laravel::Result<Vec<DailyTotal>> {
     let select: [Selection; 2] = [
         db::raw!("to_char(t.effective_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("local_date"),
         db::raw!("SUM(t.amount)::text").alias("total"),
     ];
+    let in_page_days = db::any(
+        day_windows
+            .iter()
+            .map(|&(start, end)| col("t.effective_at").ge(start) & col("t.effective_at").lt(end)),
+    );
 
     let mut query = db::table("transactions as t")
         .select(select)
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
         .filter(paid_condition())
-        .filter(col("t.effective_at").ge(start_utc))
-        .filter(col("t.effective_at").lt(end_utc));
+        .filter(in_page_days);
 
     if let Some(term) = search_term {
         query = query.filter(search_condition(term));

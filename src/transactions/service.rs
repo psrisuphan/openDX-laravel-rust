@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use laravel::abort;
 use laravel::pagination::CursorPaginator;
 use laravel::str::Uuid;
+use laravel::time::civil::Date;
 use laravel::validation::invalid;
 
 use crate::categories;
@@ -88,22 +89,29 @@ pub async fn list_page(
         return Ok(page.map(|row| row.into_list_item(&empty)));
     }
 
-    // Items are ordered newest-to-oldest, so last() has the earliest local_date and first() has the latest.
+    // Totals cover only the local days on this page. Dates come straight from PostgreSQL `to_char`, so
+    // they are parsed without the 1900–2200 query-parameter clamp: any stored year still gets its total.
     let tz = period::resolve_timezone(timezone);
-    let earliest = period::parse_date(page.items().last().map(|r| r.local_date.as_str()));
-    let latest = period::parse_date(page.items().first().map(|r| r.local_date.as_str()));
+    let mut page_days: Vec<Date> = page
+        .items()
+        .iter()
+        .filter_map(|row| row.local_date.parse::<Date>().ok())
+        .collect();
+    page_days.dedup();
+    let day_windows: Vec<_> = page_days
+        .into_iter()
+        .filter_map(|day| period::date_window_utc(day, day, &tz).ok())
+        .collect();
+    if day_windows.is_empty() {
+        return Ok(page.map(|row| row.into_list_item(&HashMap::new())));
+    }
 
-    let daily_totals: HashMap<String, String> = match (earliest, latest) {
-        (Some(start_date), Some(end_date)) => {
-            let (window_start, window_end) = period::date_window_utc(start_date, end_date, &tz)?;
-            repository::daily_totals_for_window(user_id, timezone, window_start, window_end, active_search)
-                .await?
-                .into_iter()
-                .map(|entry| (entry.local_date, entry.total))
-                .collect()
-        }
-        _ => HashMap::new(),
-    };
+    let daily_totals: HashMap<String, String> =
+        repository::daily_totals_for_days(user_id, timezone, &day_windows, active_search)
+            .await?
+            .into_iter()
+            .map(|entry| (entry.local_date, entry.total))
+            .collect();
 
     Ok(page.map(|row| row.into_list_item(&daily_totals)))
 }
