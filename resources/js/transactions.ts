@@ -1,3 +1,4 @@
+import type { TransactionAttachment } from './attachments';
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
 import { dateTimeLocalToIso, isoToDateTimeLocal, nowDateTimeLocal } from './format';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
@@ -43,6 +44,7 @@ export interface TransactionListItem extends TransactionCategoryRef {
     effective_at: string;
     local_date: string;
     day_total: string;
+    has_attachment: boolean;
 }
 
 export interface TransactionDetail extends TransactionCategoryRef {
@@ -55,6 +57,7 @@ export interface TransactionDetail extends TransactionCategoryRef {
     created_at: string;
     updated_at: string;
     version: string;
+    attachment: TransactionAttachment | null;
 }
 
 export interface TrashItem extends TransactionCategoryRef {
@@ -80,6 +83,8 @@ export interface TransactionFormState {
     category_id: string;
     spent_at_local: string;
     note: string;
+    attachment: File | null;
+    remove_attachment: boolean;
 }
 
 export function transactionCategoryLabel(item: TransactionCategoryRef, defaults: DefaultCategory[]): string {
@@ -193,6 +198,8 @@ export function buildTransactionFormState(
             category_id: transaction.category_id,
             spent_at_local: isoToDateTimeLocal(transaction.spent_at, timezone),
             note: transaction.note ?? '',
+            attachment: null,
+            remove_attachment: false,
         };
     }
 
@@ -203,7 +210,18 @@ export function buildTransactionFormState(
         category_id: categories[0]?.id ?? '',
         spent_at_local: nowDateTimeLocal(timezone),
         note: '',
+        attachment: null,
+        remove_attachment: false,
     };
+}
+
+export function canSubmitTransactionForm(
+    processing: boolean,
+    noSelectableCategories: boolean,
+    attachmentCompressing: boolean,
+    hasAttachmentClientError: boolean,
+): boolean {
+    return !processing && !noSelectableCategories && !attachmentCompressing && !hasAttachmentClientError;
 }
 
 export function daysRemainingLabel(days: number): string {
@@ -217,11 +235,14 @@ export interface TransactionPayload {
     category_id: string;
     spent_at: string;
     note: string;
+    remove_attachment: boolean;
+    attachment?: File;
 }
 
 /**
  * Builds the request body. The datetime-local input has minute precision, so when the user did not
  * touch it while editing, the original `spent_at` is sent back to keep its seconds.
+ * `attachment` is omitted when null so edits without a new file stay JSON rather than FormData.
  */
 export function buildTransactionPayload(
     data: TransactionFormState,
@@ -230,14 +251,19 @@ export function buildTransactionPayload(
     timezone: string,
 ): TransactionPayload {
     const spentAtUnchanged = transaction !== null && data.spent_at_local === initial.spent_at_local;
-    return {
+    const payload: TransactionPayload = {
         version: data.version,
         title: data.title,
         amount: data.amount,
         category_id: data.category_id,
         spent_at: spentAtUnchanged ? transaction.spent_at : dateTimeLocalToIso(data.spent_at_local, timezone),
         note: data.note,
+        remove_attachment: data.attachment === null && data.remove_attachment,
     };
+    if (data.attachment !== null) {
+        payload.attachment = data.attachment;
+    }
+    return payload;
 }
 
 export type TrashPendingAction = { kind: 'single'; item: TrashItem } | { kind: 'empty' } | null;
@@ -252,13 +278,15 @@ export function trashDialogCopy(action: TrashPendingAction, itemCount: number): 
     if (action?.kind === 'empty') {
         return {
             title: 'Empty Trash?',
-            message: `Permanently delete all ${itemCount} item(s) in Trash? This action cannot be undone.`,
+            message: `Permanently delete all ${itemCount} item(s) and any attached receipts in Trash? This action cannot be undone.`,
             confirmLabel: 'Empty Trash',
         };
     }
     return {
         title: 'Delete expense permanently?',
-        message: action ? `Permanently delete "${action.item.title}"? This action cannot be undone.` : '',
+        message: action
+            ? `Permanently delete "${action.item.title}" and any attached receipt? This action cannot be undone.`
+            : '',
         confirmLabel: 'Delete permanently',
     };
 }

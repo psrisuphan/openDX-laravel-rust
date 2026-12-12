@@ -1,5 +1,6 @@
 import { Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { attachmentMetaLabel } from '../attachments';
 import type { DefaultCategory } from '../categories';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { Workspace } from '../components/Workspace';
@@ -14,11 +15,27 @@ interface Props {
 
 export default function TransactionDetail({ timezone, transaction, defaults }: Props) {
     const [deleting, setDeleting] = useState(false);
+    const [imageError, setImageError] = useState(false);
+    const [reloadingImage, setReloadingImage] = useState(false);
+
+    const attachment = transaction.attachment;
+
+    useEffect(() => {
+        setImageError(false);
+    }, [attachment?.url]);
 
     function moveToTrash() {
         setDeleting(true);
         router.delete(`/transactions/${transaction.id}`, {
             onFinish: () => setDeleting(false),
+        });
+    }
+
+    function reloadAttachment() {
+        setReloadingImage(true);
+        router.reload({
+            only: ['transaction'],
+            onFinish: () => setReloadingImage(false),
         });
     }
 
@@ -50,6 +67,47 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
                         </div>
                     )}
                 </dl>
+
+                {attachment && (
+                    <section className="space-y-3 border-t border-slate-300 pt-4 dark:border-slate-700">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="section-title mb-0">Receipt</h2>
+                            <span className="muted-text">
+                                {attachmentMetaLabel(attachment.width, attachment.height)}
+                            </span>
+                        </div>
+
+                        {imageError ? (
+                            <div className="alert-banner flex flex-wrap items-center justify-between gap-3">
+                                <span>Receipt image could not be loaded (the temporary link may have expired).</span>
+                                <button
+                                    type="button"
+                                    className="btn"
+                                    disabled={reloadingImage}
+                                    onClick={reloadAttachment}
+                                >
+                                    Reload image
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="attachment-frame space-y-3">
+                                <img
+                                    src={attachment.url}
+                                    alt={`Receipt for ${transaction.title}`}
+                                    width={attachment.width}
+                                    height={attachment.height}
+                                    className="attachment-preview"
+                                    onError={() => setImageError(true)}
+                                />
+                                <div>
+                                    <a href={attachment.url} target="_blank" rel="noopener noreferrer" className="btn">
+                                        Open full size
+                                    </a>
+                                </div>
+                            </div>
+                        )}
+                    </section>
+                )}
 
                 <div className="flex flex-wrap items-center gap-3 border-t border-slate-300 pt-4 dark:border-slate-700">
                     <Link href={`/transactions/${transaction.id}/edit`} className="btn-primary">

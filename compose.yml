@@ -15,5 +15,48 @@ services:
             timeout: 5s
             retries: 15
 
+    # Optional S3-compatible object storage for local S3 / cross-edition testing:
+    #   docker compose --profile s3 up -d
+    s3:
+        image: rustfs/rustfs:1.0.7
+        profiles: ['s3']
+        environment:
+            RUSTFS_VOLUMES: /data
+            RUSTFS_ADDRESS: 0.0.0.0:9000
+            RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+            RUSTFS_CONSOLE_ENABLE: 'true'
+            RUSTFS_ACCESS_KEY: opendx
+            RUSTFS_SECRET_KEY: opendx-local-dev
+        ports:
+            - '127.0.0.1:9000:9000'
+            - '127.0.0.1:9001:9001'
+        volumes:
+            - s3_data:/data
+
+    s3-init:
+        image: amazon/aws-cli:2.43.7
+        profiles: ['s3']
+        depends_on:
+            - s3
+        environment:
+            AWS_ACCESS_KEY_ID: opendx
+            AWS_SECRET_ACCESS_KEY: opendx-local-dev
+            AWS_DEFAULT_REGION: us-east-1
+        entrypoint: ['/bin/sh', '-c']
+        command:
+            - |
+                for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+                  if aws --endpoint-url http://s3:9000 s3api head-bucket --bucket opendx 2>/dev/null; then
+                    exit 0
+                  fi
+                  if aws --endpoint-url http://s3:9000 s3api create-bucket --bucket opendx 2>/dev/null; then
+                    exit 0
+                  fi
+                  sleep 1
+                done
+                echo "Failed to initialize private S3 bucket opendx" >&2
+                exit 1
+
 volumes:
     postgres_data:
+    s3_data:

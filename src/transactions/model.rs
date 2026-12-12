@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use laravel::{db, str::Uuid, time::Timestamp};
 use serde::Serialize;
 
+use crate::attachments::model::AttachmentView;
+
 /// Internal query row for cursor-paginated transaction lists.
 /// `cursor_effective_at` keeps full PostgreSQL `timestamptz` microsecond precision for keyset pagination.
 #[derive(db::FromRow)]
@@ -16,6 +18,7 @@ pub struct TransactionListRow {
     pub spent_at: String,
     pub effective_at: String,
     pub local_date: String,
+    pub has_attachment: bool,
     pub category_id: Uuid,
     pub category_key: Option<String>,
     pub category_name: Option<String>,
@@ -39,6 +42,7 @@ impl TransactionListRow {
             effective_at: self.effective_at,
             local_date: self.local_date,
             day_total,
+            has_attachment: self.has_attachment,
             category_id: self.category_id,
             category_key: self.category_key,
             category_name: self.category_name,
@@ -59,6 +63,7 @@ pub struct TransactionListItem {
     pub effective_at: String,
     pub local_date: String,
     pub day_total: String,
+    pub has_attachment: bool,
     pub category_id: Uuid,
     pub category_key: Option<String>,
     pub category_name: Option<String>,
@@ -73,8 +78,9 @@ pub struct DailyTotal {
     pub total: String,
 }
 
-#[derive(db::FromRow, Serialize)]
-pub struct TransactionDetail {
+/// Database row loaded for active transaction detail / edit pages.
+#[derive(db::FromRow)]
+pub struct TransactionDetailRow {
     pub id: Uuid,
     pub title: String,
     pub amount: String,
@@ -90,6 +96,56 @@ pub struct TransactionDetail {
     pub category_icon: String,
     pub category_color: String,
     pub category_is_hidden: bool,
+}
+
+impl TransactionDetailRow {
+    pub fn into_detail(self, attachment: Option<AttachmentView>) -> TransactionDetail {
+        TransactionDetail {
+            id: self.id,
+            title: self.title,
+            amount: self.amount,
+            note: self.note,
+            spent_at: self.spent_at,
+            effective_at: self.effective_at,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            version: self.version,
+            attachment,
+            category_id: self.category_id,
+            category_key: self.category_key,
+            category_name: self.category_name,
+            category_icon: self.category_icon,
+            category_color: self.category_color,
+            category_is_hidden: self.category_is_hidden,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct TransactionDetail {
+    pub id: Uuid,
+    pub title: String,
+    pub amount: String,
+    pub note: Option<String>,
+    pub spent_at: String,
+    pub effective_at: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: String,
+    pub attachment: Option<AttachmentView>,
+    pub category_id: Uuid,
+    pub category_key: Option<String>,
+    pub category_name: Option<String>,
+    pub category_icon: String,
+    pub category_color: String,
+    pub category_is_hidden: bool,
+}
+
+/// Transaction ID + optional attachment key locked prior to a Trash hard-delete.
+#[derive(db::FromRow)]
+pub struct HardDeleteTarget {
+    pub id: Uuid,
+    pub blob_key: Option<String>,
 }
 
 #[derive(db::FromRow, Serialize)]

@@ -1,4 +1,5 @@
 mod app;
+pub mod attachments;
 pub mod auth;
 mod categories;
 pub mod config;

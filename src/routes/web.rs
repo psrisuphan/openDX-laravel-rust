@@ -1,5 +1,5 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{LimitUploads, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{account, auth, categories, summary, transactions, trash};
@@ -39,10 +39,14 @@ pub fn routes(route: &mut Router) {
 
         route.get("/transactions", transactions::index);
         route.get("/transactions/create", transactions::create);
-        route.post("/transactions", transactions::store);
+        route
+            .post("/transactions", transactions::store)
+            .middleware(LimitUploads::megabytes(3));
         route.get("/transactions/{id}", transactions::show);
         route.get("/transactions/{id}/edit", transactions::edit);
-        route.put("/transactions/{id}", transactions::update);
+        route
+            .put("/transactions/{id}", transactions::update)
+            .middleware(LimitUploads::megabytes(3));
         route.delete("/transactions/{id}", transactions::destroy);
 
         route.get("/trash", trash::index);
