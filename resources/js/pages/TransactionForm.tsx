@@ -1,9 +1,16 @@
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
+import { useAttachmentField } from '../attachments';
 import { categoryLabel, selectableCategories, type Category, type DefaultCategory } from '../categories';
+import { AttachmentField } from '../components/AttachmentField';
 import { FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
-import { buildTransactionFormState, buildTransactionPayload, type TransactionDetail } from '../transactions';
+import {
+    buildTransactionFormState,
+    buildTransactionPayload,
+    canSubmitTransactionForm,
+    type TransactionDetail,
+} from '../transactions';
 
 interface Props {
     timezone: string;
@@ -19,9 +26,27 @@ export default function TransactionForm({ timezone, categories, defaults, transa
     const initial = buildTransactionFormState(transaction, selectable, timezone);
 
     const form = useForm({ ...initial, spent_at: '' });
+    const attachmentController = useAttachmentField({
+        existingAttachment: transaction?.attachment ?? null,
+        removeAttachment: form.data.remove_attachment,
+        serverError: form.errors.attachment,
+        onSelectFile: (file) => form.setData('attachment', file),
+        onToggleRemove: (remove) => form.setData('remove_attachment', remove),
+        onClearServerError: () => form.clearErrors('attachment'),
+    });
+
+    const canSubmit = canSubmitTransactionForm(
+        form.processing,
+        noSelectableCategories,
+        attachmentController.compressing,
+        attachmentController.clientError !== null,
+    );
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (!canSubmit) {
+            return;
+        }
         form.transform((data) => buildTransactionPayload(data, initial, transaction, timezone));
 
         if (isEditing) {
@@ -137,8 +162,10 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                     <FieldError message={form.errors.note} />
                 </div>
 
+                <AttachmentField controller={attachmentController} disabled={form.processing} />
+
                 <div className="flex flex-wrap items-center gap-3">
-                    <button type="submit" className="btn-primary" disabled={form.processing || noSelectableCategories}>
+                    <button type="submit" className="btn-primary" disabled={!canSubmit}>
                         {isEditing ? 'Save changes' : 'Save expense'}
                     </button>
                     <Link href={cancelHref} className="btn">

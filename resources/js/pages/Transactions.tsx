@@ -212,6 +212,7 @@ export default function Transactions({
                                                     <p className="truncate font-medium">{item.title}</p>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <CategoryBadge item={item} defaults={defaults} />
+                                                        {item.has_attachment && <span className="badge">Receipt</span>}
                                                         <span className="muted-text">
                                                             {formatTimeOnly(item.spent_at, timezone)}
                                                         </span>
