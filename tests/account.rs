@@ -381,3 +381,55 @@ async fn guests_are_redirected_and_users_are_strictly_isolated(app: Application)
     cleanup_user(user_a.id).await;
     cleanup_user(user_b.id).await;
 }
+
+#[laravel::test]
+async fn password_confirmation_forms_are_rate_limited_per_user(app: Application) {
+    let user = create_test_user("pwthrottle").await;
+
+    // Empty passwords are rejected before PBKDF2 runs, so all 10 requests land well inside one
+    // refill interval of the 10/min bucket (slow hashing would let tokens refill mid-test).
+    for _ in 0..5 {
+        app.put("/account/password")
+            .acting_as(&user)
+            .json(&ChangePasswordPayload {
+                current_password: "",
+                password: "AnotherValid2@",
+                password_confirmation: "AnotherValid2@",
+            })
+            .await
+            .assert_invalid(&["current_password"]);
+        app.delete("/account")
+            .acting_as(&user)
+            .json(&DeleteAccountPayload { password: "" })
+            .await
+            .assert_invalid(&["password"]);
+    }
+
+    // Both routes share the exhausted bucket, even with the correct password (BR-10 for password re-checks)
+    app.delete("/account")
+        .acting_as(&user)
+        .json(&DeleteAccountPayload {
+            password: TEST_PASSWORD,
+        })
+        .await
+        .assert_status(429);
+    app.put("/account/password")
+        .acting_as(&user)
+        .json(&ChangePasswordPayload {
+            current_password: TEST_PASSWORD,
+            password: "AnotherValid2@",
+            password_confirmation: "AnotherValid2@",
+        })
+        .await
+        .assert_status(429);
+
+    // Neither blocked request deleted the account
+    let still_exists: bool = db::query!("SELECT EXISTS (SELECT 1 FROM users WHERE id = {user.id})")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap_or(false);
+    assert!(still_exists);
+
+    cleanup_user(user.id).await;
+}

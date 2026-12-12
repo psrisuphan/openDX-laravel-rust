@@ -20,9 +20,14 @@ pub fn routes(route: &mut Router) {
         route.post("/logout", auth::logout);
 
         route.get("/account", account::show);
-        route.put("/account/password", account::update_password);
+        // Both forms re-check the account password, so they share a per-user limit like /login (BR-10).
+        route
+            .put("/account/password", account::update_password)
+            .middleware(Throttle::per_minute(10).bucket("password-confirm"));
         route.post("/account/logout-all", account::logout_all);
-        route.delete("/account", account::destroy);
+        route
+            .delete("/account", account::destroy)
+            .middleware(Throttle::per_minute(10).bucket("password-confirm"));
 
         route.get("/categories", categories::index);
         route.post("/categories", categories::store);
