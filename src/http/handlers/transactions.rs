@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::auth::model::User;
+use crate::recurring;
 use crate::reports::period::PeriodQueryInput;
 use crate::transactions::service::{self, ConfirmOutcome, TransactionWriteInput, UnconfirmOutcome};
 
@@ -61,6 +62,7 @@ pub struct UpdateTransactionInput {
 
 #[laravel::auth::page(home)]
 pub async fn index(user: Authenticated<User>, Query(query): Query<TransactionsQuery>) -> laravel::Result<Page> {
+    recurring::service::generate_due_occurrences(user.id).await?;
     let ctx = service::resolve_list_context(
         user.id,
         PeriodQueryInput {

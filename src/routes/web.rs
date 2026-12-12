@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{LimitUploads, Throttle};
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, auth, categories, summary, transactions, trash};
+use crate::http::handlers::{account, auth, categories, recurring, summary, transactions, trash};
 
 pub fn routes(route: &mut Router) {
     route.get("/", auth::home);
@@ -34,6 +34,13 @@ pub fn routes(route: &mut Router) {
         route.put("/categories/{id}", categories::update);
         route.post("/categories/{id}/hide", categories::hide);
         route.post("/categories/{id}/unhide", categories::unhide);
+
+        route.get("/recurring", recurring::index);
+        route.get("/recurring/create", recurring::create);
+        route.post("/recurring", recurring::store);
+        route.get("/recurring/{id}/edit", recurring::edit);
+        route.put("/recurring/{id}", recurring::update);
+        route.delete("/recurring/{id}", recurring::destroy);
 
         route.get("/summary", summary::show);
 
