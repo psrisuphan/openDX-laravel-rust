@@ -180,7 +180,28 @@ async fn summary_returns_eager_paid_and_pending_totals_and_defers_category_break
         .equals("totals.pending_total", "150.25")
         .equals("totals.pending_count", 1);
 
-    // 4. Guests cannot access /summary (BR-07)
+    // 4. Custom date range (valid + inverted error) works on /summary (FR-RP-01)
+    let custom_resp = app
+        .get("/summary?period=custom&from=2026-12-06&to=2026-12-11")
+        .acting_as(&user_a)
+        .await;
+    custom_resp.assert_ok();
+    custom_resp
+        .assert_inertia()
+        .equals("filters.period", "custom")
+        .equals("totals.paid_total", "155.50")
+        .equals("totals.paid_count", 2);
+
+    let bad_custom_resp = app
+        .get("/summary?period=custom&from=2026-12-20&to=2026-12-10")
+        .acting_as(&user_a)
+        .await;
+    bad_custom_resp.assert_ok();
+    bad_custom_resp
+        .assert_inertia()
+        .satisfies("filterError", |err: Option<String>| err.is_some());
+
+    // 5. Guests cannot access /summary (BR-07)
     app.get("/summary").await.assert_redirect_to("/login");
 
     cleanup_user(user_a.id).await;

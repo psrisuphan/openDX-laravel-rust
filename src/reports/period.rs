@@ -2,6 +2,8 @@ use laravel::time::{Timestamp, ToSpan, Weekday, ZonedDateTime, civil::Date, tz::
 use serde::Serialize;
 
 const DEFAULT_TIMEZONE: &str = "Asia/Bangkok";
+const MIN_YEAR: i16 = 1900;
+const MAX_YEAR: i16 = 2200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeriodKind {
@@ -65,10 +67,23 @@ pub struct ResolvedPeriod {
     pub error: Option<String>,
 }
 
+/// Validates an IANA timezone name so both `jiff` and PostgreSQL `AT TIME ZONE` agree on the same zone.
+pub fn resolve_timezone_name(timezone: &str) -> (&str, TimeZone) {
+    if let Ok(tz) = TimeZone::get(timezone) {
+        (timezone, tz)
+    } else if let Ok(tz) = TimeZone::get(DEFAULT_TIMEZONE) {
+        (DEFAULT_TIMEZONE, tz)
+    } else {
+        ("UTC", TimeZone::UTC)
+    }
+}
+
+pub fn normalize_timezone(timezone: &str) -> &str {
+    resolve_timezone_name(timezone).0
+}
+
 pub fn resolve_timezone(timezone: &str) -> TimeZone {
-    TimeZone::get(timezone)
-        .or_else(|_| TimeZone::get(DEFAULT_TIMEZONE))
-        .unwrap_or(TimeZone::UTC)
+    resolve_timezone_name(timezone).1
 }
 
 /// Converts inclusive local calendar dates `[start_date, end_date]` in `tz` into a half-open
@@ -221,7 +236,8 @@ pub fn parse_date(raw: Option<&str>) -> Option<Date> {
     if trimmed.len() != 10 {
         return None;
     }
-    trimmed.parse::<Date>().ok()
+    let date = trimmed.parse::<Date>().ok()?;
+    (MIN_YEAR..=MAX_YEAR).contains(&date.year()).then_some(date)
 }
 
 #[cfg(test)]
@@ -377,5 +393,38 @@ mod tests {
         )
         .unwrap();
         assert!(malformed.error.is_some());
+    }
+
+    #[test]
+    fn extreme_years_and_invalid_timezones_fall_back_safely() {
+        // Year 9999 / 0001 must never overflow tomorrow() or timezone bounds into a 500 error.
+        let extreme_day = resolve_at(
+            PeriodQueryInput {
+                period: Some("day"),
+                date: Some("9999-12-31"),
+                ..Default::default()
+            },
+            "Asia/Bangkok",
+            utc_now("2026-12-12T05:00:00Z"),
+        )
+        .unwrap();
+        assert_eq!(extreme_day.filters.start_date, "2026-12-12");
+
+        let extreme_custom = resolve_at(
+            PeriodQueryInput {
+                period: Some("custom"),
+                from: Some("9999-12-01"),
+                to: Some("9999-12-31"),
+                ..Default::default()
+            },
+            "Asia/Bangkok",
+            utc_now("2026-12-12T05:00:00Z"),
+        )
+        .unwrap();
+        assert!(extreme_custom.error.is_some());
+        assert_eq!(extreme_custom.filters.period, "month");
+
+        assert_eq!(normalize_timezone("Invalid/Zone"), "Asia/Bangkok");
+        assert_eq!(normalize_timezone("America/New_York"), "America/New_York");
     }
 }

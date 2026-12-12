@@ -37,13 +37,15 @@ pub async fn period_totals(user_id: Uuid, range: &DateRange) -> laravel::Result<
         .filter(col("t.due_at").ge(range.start_utc))
         .filter(col("t.due_at").lt(range.end_utc));
 
-    let (paid, pending) = tokio::try_join!(
-        paid_query.first::<AmountAggregate>(),
-        pending_query.first::<AmountAggregate>()
-    )?;
-
-    let paid = paid.unwrap_or_else(empty_aggregate);
-    let pending = pending.unwrap_or_else(empty_aggregate);
+    // Run sequentially so a single request does not hold multiple connections on a small pool (design-notes §5).
+    let paid = paid_query
+        .first::<AmountAggregate>()
+        .await?
+        .unwrap_or_else(empty_aggregate);
+    let pending = pending_query
+        .first::<AmountAggregate>()
+        .await?
+        .unwrap_or_else(empty_aggregate);
 
     Ok(PeriodTotals {
         paid_total: paid.total,

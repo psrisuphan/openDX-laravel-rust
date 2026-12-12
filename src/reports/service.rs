@@ -15,7 +15,8 @@ pub struct SummaryContext {
 }
 
 pub async fn load_summary(user_id: Uuid, input: PeriodQueryInput<'_>) -> laravel::Result<SummaryContext> {
-    let timezone = transactions_repository::user_timezone(user_id).await?;
+    let raw_timezone = transactions_repository::user_timezone(user_id).await?;
+    let timezone = period::normalize_timezone(&raw_timezone).to_owned();
     let resolved = period::resolve(input, &timezone)?;
     let totals = repository::period_totals(user_id, &resolved.range).await?;
 

@@ -43,7 +43,8 @@ pub async fn resolve_list_context(
     period_input: PeriodQueryInput<'_>,
     raw_search: Option<&str>,
 ) -> laravel::Result<TransactionsListContext> {
-    let timezone = repository::user_timezone(user_id).await?;
+    let raw_timezone = repository::user_timezone(user_id).await?;
+    let timezone = period::normalize_timezone(&raw_timezone).to_owned();
     let resolved_period = period::resolve(period_input, &timezone)?;
     let search_query = raw_search.map(str::trim).unwrap_or_default().to_owned();
 
