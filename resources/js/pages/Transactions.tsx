@@ -19,7 +19,6 @@ import {
     canClearSearch,
     dayTotalLabel,
     groupTransactionsByDay,
-    MAX_SEARCH_CHARS,
     searchValidationHint,
     shouldAutoReloadSearch,
     shouldReloadOnClear,
@@ -141,7 +140,6 @@ export default function Transactions({
                             className="field-input"
                             value={queryText}
                             onChange={(event) => setQueryText(event.target.value)}
-                            maxLength={MAX_SEARCH_CHARS}
                             placeholder="Type at least 3 characters..."
                         />
                     </label>
