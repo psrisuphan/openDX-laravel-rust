@@ -1,34 +1,43 @@
+import type { Locale, MessageKey } from './i18n';
+import type { ThemePreference } from './theme';
+
+export const LOCALE_LABEL_KEYS: Record<Locale, MessageKey> = {
+    en: 'settings.language.options.en',
+    th: 'settings.language.options.th',
+};
+
+export const THEME_LABEL_KEYS: Record<ThemePreference, MessageKey> = {
+    system: 'settings.theme.options.system',
+    light: 'settings.theme.options.light',
+    dark: 'settings.theme.options.dark',
+};
+
 export interface SettingsHubLink {
     href: string;
-    key: 'recurring' | 'categories' | 'trash' | 'account';
-    label: string;
-    description: string;
+    labelKey: MessageKey;
+    descriptionKey: MessageKey;
 }
 
 export const SETTINGS_HUB_LINKS: SettingsHubLink[] = [
     {
         href: '/recurring',
-        key: 'recurring',
-        label: 'Recurring expenses',
-        description: 'Manage automatic repeating expense rules.',
+        labelKey: 'settings.manage.recurring.label',
+        descriptionKey: 'settings.manage.recurring.description',
     },
     {
         href: '/categories',
-        key: 'categories',
-        label: 'Categories',
-        description: 'Customize, create, hide, or restore expense categories.',
+        labelKey: 'settings.manage.categories.label',
+        descriptionKey: 'settings.manage.categories.description',
     },
     {
         href: '/trash',
-        key: 'trash',
-        label: 'Trash',
-        description: 'Restore or permanently delete recently removed expenses.',
+        labelKey: 'settings.manage.trash.label',
+        descriptionKey: 'settings.manage.trash.description',
     },
     {
         href: '/account',
-        key: 'account',
-        label: 'Account',
-        description: 'View profile details, change password, manage sessions, or delete account.',
+        labelKey: 'settings.manage.account.label',
+        descriptionKey: 'settings.manage.account.description',
     },
 ];
 

@@ -2,20 +2,22 @@ import { Link, useForm } from '@inertiajs/react';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
-import { detectDeviceTimezone, SETTINGS_HUB_LINKS, supportedTimezones } from '../settings';
-import { THEME_OPTIONS, useTheme, type ThemePreference } from '../theme';
-
-const THEME_LABELS: Record<ThemePreference, string> = {
-    system: 'System',
-    light: 'Light',
-    dark: 'Dark',
-};
+import { LOCALE_OPTIONS, useI18n } from '../i18n';
+import {
+    detectDeviceTimezone,
+    LOCALE_LABEL_KEYS,
+    SETTINGS_HUB_LINKS,
+    supportedTimezones,
+    THEME_LABEL_KEYS,
+} from '../settings';
+import { THEME_OPTIONS, useTheme } from '../theme';
 
 interface Props {
     timezone: string;
 }
 
 export default function Settings({ timezone }: Props) {
+    const { locale, setLocale, t } = useI18n();
     const { preference: themePreference, setPreference: setThemePreference } = useTheme();
     const [deviceTimezone] = useState<string | null>(() => detectDeviceTimezone());
     const timezoneOptions = useMemo(() => supportedTimezones(timezone), [timezone]);
@@ -40,14 +42,30 @@ export default function Settings({ timezone }: Props) {
     }
 
     return (
-        <Workspace title="Settings">
+        <Workspace title={t('settings.title')}>
             <div className="space-y-8">
                 <section className="card space-y-4">
-                    <h2 className="section-title mb-0">Theme</h2>
-                    <p className="muted-text">
-                        Stored on this device only. System follows your operating system appearance automatically.
-                    </p>
-                    <div className="filter-tabs" role="group" aria-label="Theme">
+                    <h2 className="section-title mb-0">{t('settings.language.heading')}</h2>
+                    <p className="muted-text">{t('settings.language.description')}</p>
+                    <div className="filter-tabs" role="group" aria-label={t('settings.language.heading')}>
+                        {LOCALE_OPTIONS.map((option) => (
+                            <button
+                                key={option}
+                                type="button"
+                                className="filter-tab"
+                                aria-pressed={locale === option}
+                                onClick={() => setLocale(option)}
+                            >
+                                {t(LOCALE_LABEL_KEYS[option])}
+                            </button>
+                        ))}
+                    </div>
+                </section>
+
+                <section className="card space-y-4">
+                    <h2 className="section-title mb-0">{t('settings.theme.heading')}</h2>
+                    <p className="muted-text">{t('settings.theme.description')}</p>
+                    <div className="filter-tabs" role="group" aria-label={t('settings.theme.heading')}>
                         {THEME_OPTIONS.map((option) => (
                             <button
                                 key={option}
@@ -56,23 +74,19 @@ export default function Settings({ timezone }: Props) {
                                 aria-pressed={themePreference === option}
                                 onClick={() => setThemePreference(option)}
                             >
-                                {THEME_LABELS[option]}
+                                {t(THEME_LABEL_KEYS[option])}
                             </button>
                         ))}
                     </div>
                 </section>
 
                 <section className="card space-y-4">
-                    <h2 className="section-title mb-0">Timezone</h2>
-                    <p className="muted-text">
-                        Synced across your devices. Changing timezone immediately affects date display, period
-                        boundaries, and new expenses or recurring occurrences. Existing pending items keep their
-                        original due time; recurring occurrences always display their scheduled date.
-                    </p>
+                    <h2 className="section-title mb-0">{t('settings.timezone.heading')}</h2>
+                    <p className="muted-text">{t('settings.timezone.description')}</p>
                     <form onSubmit={submitTimezone} className="space-y-4">
                         <div>
                             <label className="field-label">
-                                Account timezone (IANA)
+                                {t('settings.timezone.label')}
                                 <select
                                     className="field-input"
                                     value={form.data.timezone}
@@ -90,7 +104,7 @@ export default function Settings({ timezone }: Props) {
 
                         <div className="flex flex-wrap items-center gap-3">
                             <button type="submit" className="btn-primary" disabled={form.processing}>
-                                Save timezone
+                                {t('settings.timezone.save')}
                             </button>
                             {deviceTimezone && (
                                 <button
@@ -99,7 +113,7 @@ export default function Settings({ timezone }: Props) {
                                     disabled={form.processing || form.data.timezone === deviceTimezone}
                                     onClick={useDeviceTimezone}
                                 >
-                                    Use device timezone ({deviceTimezone})
+                                    {t('settings.timezone.useDevice', { timezone: deviceTimezone })}
                                 </button>
                             )}
                         </div>
@@ -107,13 +121,13 @@ export default function Settings({ timezone }: Props) {
                 </section>
 
                 <section className="card space-y-3">
-                    <h2 className="section-title mb-0">Manage</h2>
+                    <h2 className="section-title mb-0">{t('settings.manage.heading')}</h2>
                     <ul>
                         {SETTINGS_HUB_LINKS.map((item) => (
                             <li key={item.href} className="list-row first:border-t-0 first:pt-0 last:pb-0">
                                 <Link href={item.href} className="flex min-h-11 flex-col justify-center gap-0.5 py-1">
-                                    <span className="font-medium underline underline-offset-4">{item.label}</span>
-                                    <span className="muted-text">{item.description}</span>
+                                    <span className="font-medium underline underline-offset-4">{t(item.labelKey)}</span>
+                                    <span className="muted-text">{t(item.descriptionKey)}</span>
                                 </Link>
                             </li>
                         ))}
