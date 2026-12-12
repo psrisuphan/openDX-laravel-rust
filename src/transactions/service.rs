@@ -20,7 +20,7 @@ use super::{
     model::{TransactionDetail, TransactionListItem, TrashItem},
     repository,
     search::{self, SearchState},
-    timestamp,
+    tags, timestamp,
 };
 
 const VERSION_CONFLICT_MESSAGE: &str = "This transaction was modified elsewhere. Reload the page and try again.";
@@ -42,6 +42,8 @@ pub struct ValidatedTransaction {
     pub category_id: Uuid,
     pub spent_at: String,
     pub note: Option<String>,
+    pub payment_method: Option<String>,
+    pub tags: Vec<String>,
 }
 
 pub struct TransactionsListContext {
@@ -184,6 +186,7 @@ async fn save_attachment_row(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn create(
     user_id: Uuid,
     title: &str,
@@ -191,9 +194,22 @@ pub async fn create(
     raw_category_id: &str,
     spent_at: &str,
     note: Option<&str>,
+    payment_method: Option<&str>,
+    raw_tags: &[String],
     attachment: Option<&UploadedFile>,
 ) -> laravel::Result<Uuid> {
-    let valid = validate(user_id, title, raw_amount, raw_category_id, spent_at, note, None).await?;
+    let valid = validate(
+        user_id,
+        title,
+        raw_amount,
+        raw_category_id,
+        spent_at,
+        note,
+        payment_method,
+        raw_tags,
+        None,
+    )
+    .await?;
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
         None => None,
@@ -219,6 +235,8 @@ pub async fn create(
             &valid.title,
             &valid.amount,
             valid.note.as_deref(),
+            valid.payment_method.as_deref(),
+            &valid.tags,
             &valid.spent_at,
         )
         .await?;
@@ -251,6 +269,8 @@ pub async fn update(
     raw_category_id: &str,
     spent_at: &str,
     note: Option<&str>,
+    payment_method: Option<&str>,
+    raw_tags: &[String],
     attachment: Option<&UploadedFile>,
     remove_attachment: bool,
 ) -> laravel::Result<()> {
@@ -270,6 +290,8 @@ pub async fn update(
         raw_category_id,
         spent_at,
         note,
+        payment_method,
+        raw_tags,
         Some(existing.category_id),
     )
     .await?;
@@ -306,6 +328,8 @@ pub async fn update(
             &valid.title,
             &valid.amount,
             valid.note.as_deref(),
+            valid.payment_method.as_deref(),
+            &valid.tags,
             &valid.spent_at,
         )
         .await?;
@@ -402,6 +426,7 @@ pub async fn empty_trash(user_id: Uuid) -> laravel::Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn validate(
     user_id: Uuid,
     raw_title: &str,
@@ -409,6 +434,8 @@ async fn validate(
     raw_category_id: &str,
     raw_spent_at: &str,
     raw_note: Option<&str>,
+    raw_payment_method: Option<&str>,
+    raw_tags: &[String],
     current_category_id: Option<Uuid>,
 ) -> laravel::Result<ValidatedTransaction> {
     let title = raw_title.trim();
@@ -450,11 +477,23 @@ async fn validate(
         invalid!(note => "Enter a note up to 1,000 characters.");
     }
 
+    let payment_method = match tags::validate_payment_method(raw_payment_method) {
+        Ok(value) => value,
+        Err(message) => invalid!(payment_method => message),
+    };
+
+    let tags = match tags::validate_tags(raw_tags) {
+        Ok(value) => value,
+        Err(message) => invalid!(tags => message),
+    };
+
     Ok(ValidatedTransaction {
         title: title.to_owned(),
         amount,
         category_id,
         spent_at: spent_at.to_owned(),
         note: note.map(ToOwned::to_owned),
+        payment_method,
+        tags,
     })
 }

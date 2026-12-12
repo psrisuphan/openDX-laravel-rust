@@ -39,12 +39,14 @@ pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
 }
 
 fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
-    let select: [Selection; 15] = [
+    let select: [Selection; 17] = [
         col("t.id").into(),
         col("t.effective_at").alias("cursor_effective_at"),
         col("t.title").into(),
         db::raw!("t.amount::text").alias("amount"),
         col("t.note").into(),
+        col("t.payment_method").into(),
+        db::raw!("to_jsonb(t.tags)").alias("tags"),
         db::raw!("to_char(COALESCE(t.spent_at, t.effective_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')")
             .alias("spent_at"),
         db::raw!("to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("effective_at"),
@@ -137,6 +139,8 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Tran
             t.title,
             t.amount::text AS amount,
             t.note,
+            t.payment_method,
+            to_jsonb(t.tags) AS tags,
             to_char(COALESCE(t.spent_at, t.effective_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS spent_at,
             to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS effective_at,
             to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
@@ -156,18 +160,33 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Tran
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn create(
     user_id: Uuid,
     category_id: Uuid,
     title: &str,
     amount: &str,
     note: Option<&str>,
+    payment_method: Option<&str>,
+    tags: &[String],
     spent_at: &str,
 ) -> laravel::Result<Uuid> {
     let id = laravel::str::uuid7();
     db::query!(
-        "INSERT INTO transactions (id, user_id, category_id, title, amount, note, spent_at, created_at, updated_at)
-        VALUES ({id}, {user_id}, {category_id}, {title}, ({amount}::text)::numeric(9, 2), {note}, ({spent_at}::text)::timestamptz, now(), now())"
+        "INSERT INTO transactions (id, user_id, category_id, title, amount, note, payment_method, tags, spent_at, created_at, updated_at)
+        VALUES (
+            {id},
+            {user_id},
+            {category_id},
+            {title},
+            ({amount}::text)::numeric(9, 2),
+            {note},
+            {payment_method},
+            ARRAY(SELECT jsonb_array_elements_text(({tags})::jsonb)),
+            ({spent_at}::text)::timestamptz,
+            now(),
+            now()
+        )"
     )
     .insert()
     .await?;
@@ -183,6 +202,8 @@ pub async fn update_with_version(
     title: &str,
     amount: &str,
     note: Option<&str>,
+    payment_method: Option<&str>,
+    tags: &[String],
     spent_at: &str,
 ) -> laravel::Result<u64> {
     db::query!(
@@ -191,6 +212,8 @@ pub async fn update_with_version(
             title = {title},
             amount = ({amount}::text)::numeric(9, 2),
             note = {note},
+            payment_method = {payment_method},
+            tags = ARRAY(SELECT jsonb_array_elements_text(({tags})::jsonb)),
             spent_at = ({spent_at}::text)::timestamptz,
             updated_at = now()
         WHERE id = {id} AND user_id = {user_id} AND deleted_at IS NULL AND xmin = ({version}::text)::xid"

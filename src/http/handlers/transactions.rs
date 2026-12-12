@@ -25,6 +25,9 @@ pub struct CreateTransactionInput {
     category_id: Option<String>,
     spent_at: Option<String>,
     note: Option<String>,
+    payment_method: Option<String>,
+    #[serde(default)]
+    tags: Vec<Option<String>>,
     attachment: Option<UploadedFile>,
 }
 
@@ -37,6 +40,9 @@ pub struct UpdateTransactionInput {
     category_id: Option<String>,
     spent_at: Option<String>,
     note: Option<String>,
+    payment_method: Option<String>,
+    #[serde(default)]
+    tags: Vec<Option<String>>,
     attachment: Option<UploadedFile>,
     #[serde(default)]
     remove_attachment: bool,
@@ -98,6 +104,7 @@ pub async fn store(
     user: Authenticated<User>,
     Valid(input): Valid<CreateTransactionInput>,
 ) -> laravel::Result<Redirect> {
+    let tags: Vec<String> = input.tags.into_iter().map(Option::unwrap_or_default).collect();
     service::create(
         user.id,
         input.title.as_deref().unwrap_or_default(),
@@ -105,6 +112,8 @@ pub async fn store(
         input.category_id.as_deref().unwrap_or_default(),
         input.spent_at.as_deref().unwrap_or_default(),
         input.note.as_deref(),
+        input.payment_method.as_deref(),
+        &tags,
         input.attachment.as_ref(),
     )
     .await?;
@@ -140,6 +149,7 @@ pub async fn update(
     Params(id): Params<Uuid>,
     Valid(input): Valid<UpdateTransactionInput>,
 ) -> laravel::Result<Redirect> {
+    let tags: Vec<String> = input.tags.into_iter().map(Option::unwrap_or_default).collect();
     service::update(
         user.id,
         id,
@@ -149,6 +159,8 @@ pub async fn update(
         input.category_id.as_deref().unwrap_or_default(),
         input.spent_at.as_deref().unwrap_or_default(),
         input.note.as_deref(),
+        input.payment_method.as_deref(),
+        &tags,
         input.attachment.as_ref(),
         input.remove_attachment,
     )
