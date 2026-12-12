@@ -1,0 +1,13 @@
+version: 2
+updates:
+    # Workflow actions are pinned to major tags; this opens one weekly PR when any of them moves.
+    # Dependabot PRs still need the required `Checks` to pass before they can merge.
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: weekly
+      commit-message:
+          prefix: chore
+      groups:
+          github-actions:
+              patterns: ['*']
