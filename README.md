@@ -24,7 +24,7 @@ This repository builds openDX with [Laravel Rust](https://laravel.com/rust). The
 | Framework | Laravel Rust 0.3.0 (beta), built on Axum and Tokio |
 | Frontend | React with TypeScript, through Inertia |
 | Database | PostgreSQL 17 for local development. A shared schema is planned with the Angular + ASP.NET Core edition. |
-| File storage | S3-compatible object storage planned for receipt photos |
+| File storage | Private S3-compatible object storage for receipt photos (`local` private disk in development) |
 
 ## Local development
 
@@ -41,7 +41,9 @@ npm run dev
 
 Open [localhost:8000](http://localhost:8000). The health endpoint is [localhost:8000/up](http://localhost:8000/up).
 
-Compose exposes a development-only PostgreSQL instance on `127.0.0.1:55432`. Migrations create the framework cache tables plus the shared expense and authentication tables (`users`, `sessions`, `refresh_tokens`, `categories`, `transactions`). Use `docker compose stop db` to stop PostgreSQL and retain its data.
+Compose exposes a development-only PostgreSQL instance on `127.0.0.1:55432`. Migrations create the framework cache tables plus the shared expense, attachment and authentication tables (`users`, `sessions`, `refresh_tokens`, `categories`, `transactions`, `attachments`). Use `docker compose stop db` to stop PostgreSQL and retain its data.
+
+Receipt photos default to the private `local` disk (`storage/app/private`, served only via 10-minute signed URLs). To test against a local S3-compatible object store (or share a bucket with the .NET edition), run `docker compose --profile s3 up -d` (starts a localhost-only RustFS server on `127.0.0.1:9000` with a private `opendx` bucket) and set `FILESYSTEM_DISK=s3` plus the `AWS_*` variables in `.env`. Production deployments require `FILESYSTEM_DISK=s3` against a private bucket with `AWS_URL` unset.
 
 ```sh
 cargo fmt --check
