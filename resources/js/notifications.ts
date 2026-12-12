@@ -1,4 +1,5 @@
 import { formatDateTime } from './format';
+import type { Locale } from './i18n';
 import type { TransactionCategoryRef } from './transactions';
 
 export interface NotificationItem extends TransactionCategoryRef {
@@ -16,6 +17,6 @@ export function notificationsBadgeLabel(count: number | null | undefined): strin
     return count > 99 ? '99+' : String(count);
 }
 
-export function notificationAutoPaidLabel(dueAt: string, timezone: string): string {
-    return `Paid automatically on ${formatDateTime(dueAt, timezone)}`;
+export function notificationAutoPaidLabel(dueAt: string, timezone: string, locale: Locale): string {
+    return `Paid automatically on ${formatDateTime(dueAt, timezone, locale)}`;
 }

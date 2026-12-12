@@ -89,7 +89,7 @@ fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
 }
 
 fn base_pending_query(user_id: Uuid, timezone: &str) -> Builder {
-    let select: [Selection; 16] = [
+    let select: [Selection; 17] = [
         col("t.id").into(),
         col("t.title").into(),
         db::raw!("t.amount::text").alias("amount"),
@@ -99,6 +99,7 @@ fn base_pending_query(user_id: Uuid, timezone: &str) -> Builder {
         db::raw!("to_char(t.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("due_at"),
         db::raw!("to_char(t.due_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("due_local_date"),
         col("t.recurring_rule_id").into(),
+        db::raw!("to_char(t.occurrence_date, 'YYYY-MM-DD')").alias("occurrence_date"),
         db::raw!("a.id IS NOT NULL").alias("has_attachment"),
         col("c.id").alias("category_id"),
         col("c.key").alias("category_key"),

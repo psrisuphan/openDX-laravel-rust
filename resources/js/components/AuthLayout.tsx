@@ -1,9 +1,11 @@
 import { Head, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import type { SharedPageProps } from '../auth';
+import { useI18n } from '../i18n';
 
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
     const { props } = usePage();
+    const { translateServerMessage } = useI18n();
     const shared = props as SharedPageProps;
 
     return (
@@ -16,7 +18,7 @@ export function AuthLayout({ title, children }: { title: string; children: React
             <main className="space-y-4">
                 {shared.status && (
                     <div role="status" className="status-banner">
-                        {shared.status}
+                        {translateServerMessage(shared.status)}
                     </div>
                 )}
                 {children}

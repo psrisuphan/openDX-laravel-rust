@@ -1,6 +1,16 @@
 import type { TransactionAttachment } from './attachments';
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
-import { dateTimeLocalToIso, isoToDateTimeLocal, isoToLocalDate, nowDateTimeLocal, todayLocalDate } from './format';
+import {
+    dateTimeLocalToIso,
+    formatDateHeading,
+    formatDateShort,
+    formatDateTime,
+    isoToDateTimeLocal,
+    isoToLocalDate,
+    nowDateTimeLocal,
+    todayLocalDate,
+} from './format';
+import { translate, type Locale } from './i18n';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
 import { unicodeCharCount } from './tags';
 
@@ -66,6 +76,7 @@ export interface PendingTransactionItem extends TransactionCategoryRef {
     due_at: string;
     due_local_date: string;
     recurring_rule_id: string | null;
+    occurrence_date: string | null;
     has_attachment: boolean;
 }
 
@@ -122,8 +133,12 @@ export interface TransactionFormState {
     remove_attachment: boolean;
 }
 
-export function transactionCategoryLabel(item: TransactionCategoryRef, defaults: DefaultCategory[]): string {
-    return categoryLabel({ key: item.category_key, name: item.category_name }, defaults);
+export function transactionCategoryLabel(
+    item: TransactionCategoryRef,
+    defaults: DefaultCategory[],
+    locale: Locale,
+): string {
+    return categoryLabel({ key: item.category_key, name: item.category_name }, defaults, locale);
 }
 
 export function groupTransactionsByDay(transactions: TransactionListItem[]): TransactionDayGroup[] {
@@ -145,17 +160,22 @@ export function groupTransactionsByDay(transactions: TransactionListItem[]): Tra
     return groups;
 }
 
-export function searchValidationHint(raw: string): string | null {
+export function isValidSearchTerm(raw: string): boolean {
+    const length = unicodeCharCount(raw.trim());
+    return length >= MIN_SEARCH_CHARS && length <= MAX_SEARCH_CHARS;
+}
+
+export function searchValidationHint(raw: string, locale: Locale): string | null {
     const trimmed = raw.trim();
     const length = unicodeCharCount(trimmed);
     if (length === 0) {
         return null;
     }
     if (length < MIN_SEARCH_CHARS) {
-        return `Enter at least ${MIN_SEARCH_CHARS} characters to search.`;
+        return translate(locale, 'validation.search.tooShort', { min: MIN_SEARCH_CHARS });
     }
     if (length > MAX_SEARCH_CHARS) {
-        return `Enter a search term up to ${MAX_SEARCH_CHARS} characters.`;
+        return translate(locale, 'validation.search.tooLong', { max: MAX_SEARCH_CHARS });
     }
     return null;
 }
@@ -192,7 +212,7 @@ export function effectiveSearchForTagAction(queryText: string, searchQuery: stri
     if (trimmed.length === 0) {
         return '';
     }
-    if (searchValidationHint(trimmed) === null) {
+    if (isValidSearchTerm(trimmed)) {
         return trimmed;
     }
     return isSearching ? searchQuery : '';
@@ -314,6 +334,13 @@ export function transactionEditButtonClass(canConfirmPayment: boolean): string {
     return canConfirmPayment ? 'btn' : 'btn-primary';
 }
 
+export function pendingDueDate(
+    item: Pick<PendingTransactionItem, 'occurrence_date' | 'due_local_date'>,
+    locale: Locale,
+): string {
+    return formatDateShort(item.occurrence_date ?? item.due_local_date, locale);
+}
+
 export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_pending' | 'is_auto_paid'>): string {
     if (detail.is_pending) {
         return 'Due at';
@@ -322,6 +349,28 @@ export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_
         return 'Paid automatically at';
     }
     return 'Spent at';
+}
+
+export function transactionPrimaryTimeValue(
+    detail: Pick<TransactionDetail, 'is_pending' | 'occurrence_date' | 'effective_at'>,
+    timezone: string,
+    locale: Locale,
+): string {
+    if (detail.is_pending && detail.occurrence_date) {
+        return formatDateHeading(detail.occurrence_date, locale);
+    }
+    return formatDateTime(detail.effective_at, timezone, locale);
+}
+
+export function transactionOriginalDueValue(
+    detail: Pick<TransactionDetail, 'occurrence_date' | 'due_at'>,
+    timezone: string,
+    locale: Locale,
+): string {
+    if (detail.occurrence_date) {
+        return formatDateHeading(detail.occurrence_date, locale);
+    }
+    return detail.due_at ? formatDateTime(detail.due_at, timezone, locale) : '';
 }
 
 export function buildTransactionFormState(

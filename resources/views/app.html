@@ -3,6 +3,37 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-title" content="openDX">
+        <link rel="manifest" href="/manifest.webmanifest">
+        <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+        <script>
+            (function () {
+                var pref = 'system';
+                var locale = null;
+                try {
+                    pref = localStorage.getItem('opendx.theme') || 'system';
+                    locale = localStorage.getItem('opendx.locale');
+                } catch (e) {}
+                var dark =
+                    pref === 'dark' ||
+                    (pref !== 'light' &&
+                        window.matchMedia &&
+                        window.matchMedia('(prefers-color-scheme: dark)').matches);
+                document.documentElement.classList.toggle('dark', dark);
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) {
+                    meta.setAttribute('content', dark ? '#020617' : '#ffffff');
+                }
+                if (locale !== 'th' && locale !== 'en') {
+                    var primary = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+                    locale = /^th(?:-|$)/i.test(primary) ? 'th' : 'en';
+                }
+                document.documentElement.lang = locale;
+            })();
+        </script>
         {{ vite_react_refresh() }}
         {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
         {{ inertia_head }}

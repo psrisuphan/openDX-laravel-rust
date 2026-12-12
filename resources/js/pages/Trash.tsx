@@ -5,6 +5,7 @@ import { CategoryBadge } from '../components/CategoryBadge';
 import { ConfirmDialog } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
 import { formatDateTime, formatThb } from '../format';
+import { useI18n } from '../i18n';
 import {
     daysRemainingLabel,
     trashActionUrl,
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export default function Trash({ timezone, items, defaults }: Props) {
+    const { locale } = useI18n();
     const [pendingAction, setPendingAction] = useState<TrashPendingAction>(null);
     const [busy, setBusy] = useState(false);
 
@@ -75,11 +77,13 @@ export default function Trash({ timezone, items, defaults }: Props) {
                                         <CategoryBadge item={item} defaults={defaults} />
                                         <span className="badge">{daysRemainingLabel(item.days_remaining)}</span>
                                         <span className="muted-text">
-                                            Deleted {formatDateTime(item.deleted_at, timezone)}
+                                            Deleted {formatDateTime(item.deleted_at, timezone, locale)}
                                         </span>
                                     </div>
                                 </div>
-                                <span className="shrink-0 font-semibold tabular-nums">{formatThb(item.amount)}</span>
+                                <span className="shrink-0 font-semibold tabular-nums">
+                                    {formatThb(item.amount, locale)}
+                                </span>
                             </div>
 
                             <div className="flex flex-wrap gap-3">

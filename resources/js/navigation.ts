@@ -15,6 +15,7 @@ export const NAV_LINKS: NavLink[] = [
     { href: '/notifications', label: 'Notifications', prefetch: false, showUnreadBadge: true },
     { href: '/categories', label: 'Categories', prefetch: true },
     { href: '/trash', label: 'Trash', prefetch: true },
+    { href: '/settings', label: 'Settings', prefetch: true },
     { href: '/account', label: 'Account', prefetch: true },
 ];
 

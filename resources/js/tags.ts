@@ -1,3 +1,5 @@
+import { translate, type Locale } from './i18n';
+
 export const MAX_TAGS = 10;
 export const MAX_TAG_CHARS = 50;
 export const MAX_PAYMENT_METHOD_CHARS = 50;
@@ -18,19 +20,19 @@ export function tagsEqualIgnoreCase(a: string, b: string | null | undefined): bo
     return a.toLowerCase() === b.toLowerCase();
 }
 
-export function addTag(tags: string[], rawInput: string): TagMutationResult {
+export function addTag(tags: string[], rawInput: string, locale: Locale): TagMutationResult {
     const trimmed = rawInput.trim();
     if (trimmed.length === 0) {
-        return { tags, error: 'Enter a tag before adding.' };
+        return { tags, error: translate(locale, 'validation.tags.empty') };
     }
     if (unicodeCharCount(trimmed) > MAX_TAG_CHARS) {
-        return { tags, error: `Each tag must be up to ${MAX_TAG_CHARS} characters.` };
+        return { tags, error: translate(locale, 'validation.tags.tooLong', { max: MAX_TAG_CHARS }) };
     }
     if (tags.some((existing) => tagsEqualIgnoreCase(existing, trimmed))) {
-        return { tags, error: 'Duplicate tags are not allowed.' };
+        return { tags, error: translate(locale, 'validation.tags.duplicate') };
     }
     if (tags.length >= MAX_TAGS) {
-        return { tags, error: `You can add up to ${MAX_TAGS} tags.` };
+        return { tags, error: translate(locale, 'validation.tags.maxCount', { max: MAX_TAGS }) };
     }
     return { tags: [...tags, trimmed], error: null };
 }
@@ -39,11 +41,11 @@ export function addTag(tags: string[], rawInput: string): TagMutationResult {
  * Commits any pending text typed in the tag input before submitting the form so users do not lose
  * a tag they forgot to press Enter on. Blank input leaves `tags` unchanged.
  */
-export function commitPendingTag(tags: string[], pendingInput: string): TagMutationResult {
+export function commitPendingTag(tags: string[], pendingInput: string, locale: Locale): TagMutationResult {
     if (pendingInput.trim().length === 0) {
         return { tags, error: null };
     }
-    return addTag(tags, pendingInput);
+    return addTag(tags, pendingInput, locale);
 }
 
 export function removeTag(tags: string[], index: number): string[] {
@@ -73,10 +75,10 @@ export function toggleTagFilter(activeTag: string | null, clickedTag: string): s
     return tagsEqualIgnoreCase(clickedTag, activeTag) ? null : clickedTag;
 }
 
-export function paymentMethodHint(raw: string): string | null {
+export function paymentMethodHint(raw: string, locale: Locale): string | null {
     const trimmed = raw.trim();
     if (unicodeCharCount(trimmed) > MAX_PAYMENT_METHOD_CHARS) {
-        return `Enter a payment method up to ${MAX_PAYMENT_METHOD_CHARS} characters.`;
+        return translate(locale, 'validation.paymentMethod.tooLong', { max: MAX_PAYMENT_METHOD_CHARS });
     }
     return null;
 }

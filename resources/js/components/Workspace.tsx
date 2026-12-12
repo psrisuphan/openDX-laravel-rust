@@ -1,11 +1,13 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import type { SharedPageProps } from '../auth';
+import { useI18n } from '../i18n';
 import { isCurrentNav, NAV_LINKS } from '../navigation';
 import { notificationsBadgeLabel } from '../notifications';
 
 export function Workspace({ title, children }: { title: string; children: ReactNode }) {
     const { url, props } = usePage();
+    const { translateServerMessage } = useI18n();
     const shared = props as SharedPageProps;
     const user = shared.auth?.user ?? null;
     const unreadBadge = notificationsBadgeLabel(shared.unreadNotificationsCount);
@@ -51,7 +53,7 @@ export function Workspace({ title, children }: { title: string; children: ReactN
                 <h1 className="page-title">{title}</h1>
                 {shared.status && (
                     <div role="status" className="status-banner mb-6">
-                        {shared.status}
+                        {translateServerMessage(shared.status)}
                     </div>
                 )}
                 {children}

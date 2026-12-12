@@ -41,6 +41,7 @@ WORKDIR /app
 
 # The binary reads public/, resources/views/ and storage/ from its working directory at runtime.
 COPY --from=server /usr/local/bin/opendx /app/opendx
+COPY public /app/public
 COPY --from=assets /app/public/build /app/public/build
 COPY resources/views /app/resources/views
 RUN mkdir -p storage/app storage/framework storage/logs && chown -R opendx:opendx storage

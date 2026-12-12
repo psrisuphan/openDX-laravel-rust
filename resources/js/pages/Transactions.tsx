@@ -6,6 +6,7 @@ import { FieldError } from '../components/FormControls';
 import { PeriodFilterBar } from '../components/PeriodFilterBar';
 import { Workspace } from '../components/Workspace';
 import { formatDateHeading, formatThb, formatTimeOnly } from '../format';
+import { useI18n } from '../i18n';
 import {
     buildPeriodHref,
     formatPeriodRangeLabel,
@@ -21,6 +22,7 @@ import {
     dayTotalLabel,
     effectiveSearchForTagAction,
     groupTransactionsByDay,
+    pendingDueDate,
     pendingSectionHeading,
     pendingToggleLabel,
     searchValidationHint,
@@ -64,6 +66,7 @@ export default function Transactions({
     searchError,
     tagError,
 }: Props) {
+    const { locale } = useI18n();
     const [queryText, setQueryText] = useState(searchQuery);
     const [reloading, setReloading] = useState(false);
     const [showPending, setShowPending] = useState(true);
@@ -77,9 +80,9 @@ export default function Transactions({
     }, [searchQuery]);
 
     const dayGroups = groupTransactionsByDay(transactions.data);
-    const localSearchHint = searchValidationHint(queryText);
+    const localSearchHint = searchValidationHint(queryText, locale);
     const displayedSearchError = localSearchHint ?? searchError ?? undefined;
-    const activePeriodLabel = formatPeriodRangeLabel(filters);
+    const activePeriodLabel = formatPeriodRangeLabel(filters, locale);
 
     function cancelPendingSearch() {
         if (debounceTimerRef.current !== null) {
@@ -217,7 +220,7 @@ export default function Transactions({
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
-                    <p className="text-2xl font-semibold tabular-nums">{formatThb(totals.paid_total)}</p>
+                    <p className="text-2xl font-semibold tabular-nums">{formatThb(totals.paid_total, locale)}</p>
                     {!isSearching && (
                         <Link href={buildPeriodHref('/summary', filters)} className="btn">
                             View summary
@@ -231,7 +234,9 @@ export default function Transactions({
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h2 className="section-title mb-0">{pendingSectionHeading(isSearching, activeTag)}</h2>
-                            <p className="muted-text tabular-nums">Pending total: {formatThb(totals.pending_total)}</p>
+                            <p className="muted-text tabular-nums">
+                                Pending total: {formatThb(totals.pending_total, locale)}
+                            </p>
                         </div>
                         <button
                             type="button"
@@ -255,7 +260,9 @@ export default function Transactions({
                                             <div className="min-w-0 space-y-1">
                                                 <p className="truncate font-medium">{item.title}</p>
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="badge-pending">Due {item.due_local_date}</span>
+                                                    <span className="badge-pending">
+                                                        Due {pendingDueDate(item, locale)}
+                                                    </span>
                                                     <CategoryBadge item={item} defaults={defaults} />
                                                     {item.recurring_rule_id && <span className="badge">Recurring</span>}
                                                     {item.payment_method && (
@@ -265,7 +272,7 @@ export default function Transactions({
                                                 </div>
                                             </div>
                                             <span className="shrink-0 font-semibold tabular-nums">
-                                                {formatThb(item.amount)}
+                                                {formatThb(item.amount, locale)}
                                             </span>
                                         </Link>
                                         <button
@@ -320,12 +327,12 @@ export default function Transactions({
                         {dayGroups.map((group) => (
                             <section key={group.localDate}>
                                 <div className="mb-2 flex items-baseline justify-between gap-4">
-                                    <h2 className="section-title mb-0">{formatDateHeading(group.localDate)}</h2>
+                                    <h2 className="section-title mb-0">{formatDateHeading(group.localDate, locale)}</h2>
                                     <span
                                         className="text-base font-semibold tabular-nums"
                                         aria-label={dayTotalLabel(isSearching, activeTag)}
                                     >
-                                        {formatThb(group.total)}
+                                        {formatThb(group.total, locale)}
                                     </span>
                                 </div>
 
@@ -351,12 +358,12 @@ export default function Transactions({
                                                         )}
                                                         {item.has_attachment && <span className="badge">Receipt</span>}
                                                         <span className="muted-text">
-                                                            {formatTimeOnly(item.effective_at, timezone)}
+                                                            {formatTimeOnly(item.effective_at, timezone, locale)}
                                                         </span>
                                                     </div>
                                                 </div>
                                                 <span className="shrink-0 font-semibold tabular-nums">
-                                                    {formatThb(item.amount)}
+                                                    {formatThb(item.amount, locale)}
                                                 </span>
                                             </Link>
                                             {item.tags.length > 0 && (

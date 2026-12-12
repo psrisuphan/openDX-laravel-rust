@@ -2,7 +2,9 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{LimitUploads, Throttle};
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, auth, categories, notifications, recurring, summary, transactions, trash};
+use crate::http::handlers::{
+    account, auth, categories, notifications, recurring, settings, summary, transactions, trash,
+};
 
 pub fn routes(route: &mut Router) {
     route.get("/", auth::home);
@@ -18,6 +20,9 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(Authenticate).group(|route| {
         route.post("/logout", auth::logout);
+
+        route.get("/settings", settings::show);
+        route.put("/settings/timezone", settings::update_timezone);
 
         route.get("/account", account::show);
         // Both forms re-check the account password, so they share a per-user limit like /login (BR-10).

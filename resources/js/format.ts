@@ -1,14 +1,37 @@
-const thbFormatter = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-});
+import type { Locale } from './i18n';
 
-export function formatThb(amount: string): string {
+/**
+ * Single source of truth for Intl BCP 47 locale tags.
+ * Thai uses Gregorian (CE) years with Western digits (`th-TH-u-ca-gregory-nu-latn`) so displayed
+ * dates align with ISO `YYYY-MM-DD` inputs and URLs; English uses `en-US`.
+ */
+export function intlLocale(locale: Locale): string {
+    return locale === 'th' ? 'th-TH-u-ca-gregory-nu-latn' : 'en-US';
+}
+
+const thbFormatters: Record<Locale, Intl.NumberFormat> = {
+    en: new Intl.NumberFormat(intlLocale('en'), {
+        style: 'currency',
+        currency: 'THB',
+        currencyDisplay: 'narrowSymbol',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }),
+    th: new Intl.NumberFormat(intlLocale('th'), {
+        style: 'currency',
+        currency: 'THB',
+        currencyDisplay: 'narrowSymbol',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }),
+};
+
+export function formatThb(amount: string, locale: Locale): string {
     const parsed = Number(amount);
     if (Number.isNaN(parsed)) {
         return `฿${amount}`;
     }
-    return `฿${thbFormatter.format(parsed)}`;
+    return thbFormatters[locale].format(parsed);
 }
 
 /**
@@ -22,13 +45,13 @@ export function utcMillis(year: number, monthIndex: number, day: number, hours =
     return date.getTime();
 }
 
-export function formatDateHeading(localDate: string): string {
+export function formatDateHeading(localDate: string, locale: Locale): string {
     const [year, month, day] = localDate.split('-').map(Number);
     if (!year || !month || !day) {
         return localDate;
     }
     const date = new Date(utcMillis(year, month - 1, day));
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(intlLocale(locale), {
         weekday: 'short',
         year: 'numeric',
         month: 'short',
@@ -37,12 +60,26 @@ export function formatDateHeading(localDate: string): string {
     }).format(date);
 }
 
-export function formatDateTime(isoUtc: string, timezone: string): string {
+export function formatDateShort(localDate: string, locale: Locale): string {
+    const [year, month, day] = localDate.split('-').map(Number);
+    if (!year || !month || !day) {
+        return localDate;
+    }
+    const date = new Date(utcMillis(year, month - 1, day));
+    return new Intl.DateTimeFormat(intlLocale(locale), {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+    }).format(date);
+}
+
+export function formatDateTime(isoUtc: string, timezone: string, locale: Locale): string {
     const date = new Date(isoUtc);
     if (Number.isNaN(date.getTime())) {
         return isoUtc;
     }
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(intlLocale(locale), {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
@@ -52,12 +89,12 @@ export function formatDateTime(isoUtc: string, timezone: string): string {
     }).format(date);
 }
 
-export function formatTimeOnly(isoUtc: string, timezone: string): string {
+export function formatTimeOnly(isoUtc: string, timezone: string, locale: Locale): string {
     const date = new Date(isoUtc);
     if (Number.isNaN(date.getTime())) {
         return '';
     }
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(intlLocale(locale), {
         hour: '2-digit',
         minute: '2-digit',
         timeZone: timezone,

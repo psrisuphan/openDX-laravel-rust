@@ -5,6 +5,7 @@ import { CategoryBadge } from '../components/CategoryBadge';
 import { ConfirmDialog } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
 import { formatThb } from '../format';
+import { useI18n } from '../i18n';
 import { deleteRuleDialogCopy, formatFrequency, formatScheduleSummary, type RecurringRuleItem } from '../recurring';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function Recurring({ timezone, rules, defaults }: Props) {
+    const { locale } = useI18n();
     const [pendingDelete, setPendingDelete] = useState<RecurringRuleItem | null>(null);
     const [deleting, setDeleting] = useState(false);
 
@@ -59,9 +61,11 @@ export default function Recurring({ timezone, rules, defaults }: Props) {
                                         </span>
                                         {rule.payment_method && <span className="badge">{rule.payment_method}</span>}
                                     </div>
-                                    <p className="muted-text">{formatScheduleSummary(rule)}</p>
+                                    <p className="muted-text">{formatScheduleSummary(rule, locale)}</p>
                                 </div>
-                                <p className="shrink-0 text-xl font-semibold tabular-nums">{formatThb(rule.amount)}</p>
+                                <p className="shrink-0 text-xl font-semibold tabular-nums">
+                                    {formatThb(rule.amount, locale)}
+                                </p>
                             </div>
 
                             {rule.tags.length > 0 && (

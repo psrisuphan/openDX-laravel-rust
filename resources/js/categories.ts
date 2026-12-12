@@ -1,3 +1,5 @@
+import type { Locale } from './i18n';
+
 export interface Category {
     id: string;
     key: string | null;
@@ -38,13 +40,16 @@ export function categoryColorHex(color: string): string {
     return CATEGORY_COLORS[color] ?? CATEGORY_COLORS.slate;
 }
 
-export function categoryLabel(category: Pick<Category, 'key' | 'name'>, defaults: DefaultCategory[]): string {
+export function categoryLabel(
+    category: Pick<Category, 'key' | 'name'>,
+    defaults: DefaultCategory[],
+    locale: Locale,
+): string {
     if (category.name !== null) {
         return category.name;
     }
     const entry = defaults.find((item) => item.key === category.key);
-    const language = typeof navigator !== 'undefined' && navigator.language.startsWith('th') ? 'th' : 'en';
-    return entry?.[language] ?? category.key ?? '';
+    return entry?.[locale] ?? category.key ?? '';
 }
 
 export function groupCategories(categories: Category[]): CategoryGroups {
@@ -63,6 +68,7 @@ export function findHiddenCategoryByName(
     categories: Category[],
     defaults: DefaultCategory[],
     rawName: string,
+    locale: Locale,
 ): Category | undefined {
     const normalized = rawName.trim().toLowerCase();
     if (!normalized) {
@@ -72,9 +78,13 @@ export function findHiddenCategoryByName(
         if (!category.is_hidden) {
             return false;
         }
-        if (category.name !== null && category.name.toLowerCase() === normalized) {
-            return true;
+        if (category.name !== null) {
+            return category.name.toLowerCase() === normalized;
         }
-        return categoryLabel(category, defaults).toLowerCase() === normalized;
+        return (
+            categoryLabel(category, defaults, locale).toLowerCase() === normalized ||
+            categoryLabel(category, defaults, 'en').toLowerCase() === normalized ||
+            categoryLabel(category, defaults, 'th').toLowerCase() === normalized
+        );
     });
 }

@@ -4,6 +4,7 @@ import { categoryLabel, selectableCategories, type Category, type DefaultCategor
 import { FieldError } from '../components/FormControls';
 import { TagsInput } from '../components/TagsInput';
 import { Workspace } from '../components/Workspace';
+import { useI18n } from '../i18n';
 import {
     buildRecurringFormState,
     buildRecurringPayload,
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export default function RecurringForm({ timezone, categories, defaults, rule }: Props) {
+    const { locale, translateServerMessage } = useI18n();
     const isEditing = rule !== null;
     const selectable = selectableCategories(categories, rule?.category_id ?? null);
     const noSelectableCategories = selectable.length === 0;
@@ -31,7 +33,7 @@ export default function RecurringForm({ timezone, categories, defaults, rule }: 
     const [pendingTag, setPendingTag] = useState('');
     const [tagClientError, setTagClientError] = useState<string | null>(null);
 
-    const localPaymentMethodHint = paymentMethodHint(form.data.payment_method);
+    const localPaymentMethodHint = paymentMethodHint(form.data.payment_method, locale);
     const canSubmit = canSubmitRecurringForm(form.processing, noSelectableCategories, localPaymentMethodHint !== null);
 
     function handleTagsChange(nextTags: string[]) {
@@ -44,7 +46,7 @@ export default function RecurringForm({ timezone, categories, defaults, rule }: 
         if (!canSubmit) {
             return;
         }
-        const committedTags = commitPendingTag(form.data.tags, pendingTag);
+        const committedTags = commitPendingTag(form.data.tags, pendingTag, locale);
         if (committedTags.error) {
             setTagClientError(committedTags.error);
             return;
@@ -67,7 +69,7 @@ export default function RecurringForm({ timezone, categories, defaults, rule }: 
         <Workspace title={isEditing ? 'Edit recurring rule' : 'Add recurring rule'}>
             {form.errors.version && (
                 <div role="alert" className="alert-banner mb-6 flex flex-wrap items-center justify-between gap-3">
-                    <span>{form.errors.version}</span>
+                    <span>{translateServerMessage(form.errors.version)}</span>
                     {isEditing && (
                         <Link href={`/recurring/${rule.id}/edit`} className="btn">
                             Reload latest
@@ -129,7 +131,7 @@ export default function RecurringForm({ timezone, categories, defaults, rule }: 
                             >
                                 {selectable.map((category) => (
                                     <option key={category.id} value={category.id}>
-                                        {categoryLabel(category, defaults)}
+                                        {categoryLabel(category, defaults, locale)}
                                         {category.is_hidden ? ' (hidden)' : ''}
                                     </option>
                                 ))}

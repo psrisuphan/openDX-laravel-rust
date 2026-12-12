@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { useI18n } from '../i18n';
 import {
     formatPeriodRangeLabel,
     PERIOD_OPTIONS,
@@ -17,6 +18,7 @@ interface PeriodFilterBarProps {
 }
 
 export function PeriodFilterBar({ filters, error, busy = false, onSelect }: PeriodFilterBarProps) {
+    const { locale } = useI18n();
     const [customOpen, setCustomOpen] = useState(filters.period === 'custom');
     const [from, setFrom] = useState(filters.start_date);
     const [to, setTo] = useState(filters.end_date);
@@ -30,7 +32,7 @@ export function PeriodFilterBar({ filters, error, busy = false, onSelect }: Peri
     }, [filters.period, filters.start_date, filters.end_date]);
 
     const activePeriod: PeriodKind = customOpen ? 'custom' : filters.period;
-    const rangeLabel = formatPeriodRangeLabel(filters);
+    const rangeLabel = formatPeriodRangeLabel(filters, locale);
 
     function choosePeriod(period: PeriodKind) {
         setClientError(null);
@@ -56,7 +58,7 @@ export function PeriodFilterBar({ filters, error, busy = false, onSelect }: Peri
 
     function applyCustom(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const validationError = validateCustomRange(from, to);
+        const validationError = validateCustomRange(from, to, locale);
         if (validationError) {
             setClientError(validationError);
             return;

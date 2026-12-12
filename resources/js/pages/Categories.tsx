@@ -9,6 +9,7 @@ import {
 } from '../categories';
 import { FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
+import { useI18n } from '../i18n';
 
 interface Props {
     categories: Category[];
@@ -18,6 +19,7 @@ interface Props {
 }
 
 function CategoryForm({ category, props }: { category?: Category; props: Props }) {
+    const { locale } = useI18n();
     const form = useForm({
         name: category?.name ?? '',
         icon: category?.icon ?? props.icons[0],
@@ -25,7 +27,7 @@ function CategoryForm({ category, props }: { category?: Category; props: Props }
     });
 
     const hiddenMatch = !category
-        ? findHiddenCategoryByName(props.categories, props.defaults, form.data.name)
+        ? findHiddenCategoryByName(props.categories, props.defaults, form.data.name, locale)
         : undefined;
 
     function submit(event: FormEvent<HTMLFormElement>) {
@@ -62,7 +64,7 @@ function CategoryForm({ category, props }: { category?: Category; props: Props }
                         onChange={(event) => form.setData('name', event.target.value)}
                         required={!category?.key}
                         maxLength={50}
-                        placeholder={category?.key ? categoryLabel(category, props.defaults) : undefined}
+                        placeholder={category?.key ? categoryLabel(category, props.defaults, locale) : undefined}
                     />
                 </label>
                 <FieldError message={form.errors.name} />
@@ -100,8 +102,8 @@ function CategoryForm({ category, props }: { category?: Category; props: Props }
             {hiddenMatch && (
                 <div className="alert-banner flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
                     <span>
-                        A hidden category named &ldquo;{categoryLabel(hiddenMatch, props.defaults)}&rdquo; already
-                        exists.
+                        A hidden category named &ldquo;{categoryLabel(hiddenMatch, props.defaults, locale)}&rdquo;
+                        already exists.
                     </span>
                     <button type="button" className="btn" onClick={unhideMatchedCategory}>
                         Unhide instead
@@ -130,6 +132,8 @@ function CategorySection({
     hidden: boolean;
     props: Props;
 }) {
+    const { locale } = useI18n();
+
     function toggleVisibility(categoryId: string) {
         router.post(`/categories/${categoryId}/${hidden ? 'unhide' : 'hide'}`, {}, { preserveScroll: true });
     }
@@ -141,7 +145,7 @@ function CategorySection({
             {items.map((category) => (
                 <details key={category.id} className="list-row">
                     <summary className="min-h-11 cursor-pointer py-2">
-                        {categoryLabel(category, props.defaults)}
+                        {categoryLabel(category, props.defaults, locale)}
                     </summary>
                     <div className="mt-3">
                         <CategoryForm

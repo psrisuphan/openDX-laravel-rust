@@ -5,6 +5,7 @@ import { CategoryPieChart } from '../components/CategoryPieChart';
 import { PeriodFilterBar } from '../components/PeriodFilterBar';
 import { Workspace } from '../components/Workspace';
 import { formatThb } from '../format';
+import { useI18n } from '../i18n';
 import {
     buildPeriodHref,
     buildPeriodQueryParams,
@@ -26,9 +27,10 @@ interface Props {
 }
 
 export default function Summary({ timezone, filters, filterError, totals, categoryBreakdown, defaults }: Props) {
+    const { locale } = useI18n();
     const [loading, setLoading] = useState(false);
 
-    const periodLabel = formatPeriodRangeLabel(filters);
+    const periodLabel = formatPeriodRangeLabel(filters, locale);
     const transactionsHref = buildPeriodHref('/transactions', filters);
 
     function handlePeriodSelect(period: PeriodQueryParams) {
@@ -60,13 +62,15 @@ export default function Summary({ timezone, filters, filterError, totals, catego
             <section aria-label="Spending totals" className="stat-grid mb-8" aria-busy={loading}>
                 <div className="stat-card">
                     <p className="text-sm font-medium">Paid total</p>
-                    <p className="mt-2 text-3xl font-semibold tabular-nums">{formatThb(totals.paid_total)}</p>
+                    <p className="mt-2 text-3xl font-semibold tabular-nums">{formatThb(totals.paid_total, locale)}</p>
                     <p className="muted-text mt-1">{summaryCountLabel(totals.paid_count)}</p>
                 </div>
 
                 <div className="stat-card stat-pending">
                     <p className="text-sm font-medium">Pending total</p>
-                    <p className="mt-2 text-3xl font-semibold tabular-nums">{formatThb(totals.pending_total)}</p>
+                    <p className="mt-2 text-3xl font-semibold tabular-nums">
+                        {formatThb(totals.pending_total, locale)}
+                    </p>
                     <p className="muted-text mt-1">{summaryCountLabel(totals.pending_count)}</p>
                 </div>
             </section>
