@@ -25,13 +25,22 @@ export function isCurrentNav(url: string, href: string): boolean {
 }
 
 /**
+ * True when a finished visit changed server state in a way that invalidates prefetched nav pages:
+ * any non-GET mutation, or opening `/notifications` (which marks notifications seen and resets
+ * `unreadNotificationsCount` to 0, FR-NT-03).
+ */
+export function shouldFlushPrefetchCache(method: string, pathname: string): boolean {
+    return method !== 'get' || isCurrentNav(pathname, '/notifications');
+}
+
+/**
  * Main navigation links prefetch on hover, and Inertia keeps those responses for 30 s without
- * dropping them after a POST/PUT/DELETE. Flush them after every write so the next click shows
- * data that includes the change (e.g. a restored or new expense). Returns the unsubscribe function.
+ * dropping them after a POST/PUT/DELETE or after `/notifications` marks items seen. Flush them so
+ * subsequent clicks never restore stale lists or a stale unread badge.
  */
 export function flushPrefetchAfterMutations(): () => void {
     return router.on('finish', (event) => {
-        if (event.detail.visit.method !== 'get') {
+        if (shouldFlushPrefetchCache(event.detail.visit.method, event.detail.visit.url.pathname)) {
             router.flushAll();
         }
     });
