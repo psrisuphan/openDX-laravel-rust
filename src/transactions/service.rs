@@ -1,13 +1,23 @@
+use std::collections::HashMap;
+
 use laravel::abort;
+use laravel::pagination::CursorPaginator;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 
 use crate::categories;
+use crate::reports::{
+    self,
+    model::PeriodTotals,
+    period::{self, DateRange, PeriodFilters, PeriodQueryInput},
+};
 
 use super::{
     amount,
-    model::{DailyTotal, TransactionDetail, TransactionListItem, TrashItem},
-    repository, timestamp,
+    model::{TransactionDetail, TransactionListItem, TrashItem},
+    repository,
+    search::{self, SearchState},
+    timestamp,
 };
 
 pub struct ValidatedTransaction {
@@ -18,21 +28,94 @@ pub struct ValidatedTransaction {
     pub note: Option<String>,
 }
 
-pub struct TransactionListPageData {
+pub struct TransactionsListContext {
     pub timezone: String,
-    pub transactions: Vec<TransactionListItem>,
-    pub daily_totals: Vec<DailyTotal>,
+    pub range: DateRange,
+    pub filters: PeriodFilters,
+    pub filter_error: Option<String>,
+    pub search_query: String,
+    pub active_search: Option<String>,
+    pub search_error: Option<String>,
 }
 
-pub async fn list_active(user_id: Uuid) -> laravel::Result<TransactionListPageData> {
+pub async fn resolve_list_context(
+    user_id: Uuid,
+    period_input: PeriodQueryInput<'_>,
+    raw_search: Option<&str>,
+) -> laravel::Result<TransactionsListContext> {
     let timezone = repository::user_timezone(user_id).await?;
-    let transactions = repository::list_active(user_id, &timezone).await?;
-    let daily_totals = repository::daily_totals(user_id, &timezone).await?;
-    Ok(TransactionListPageData {
+    let resolved_period = period::resolve(period_input, &timezone)?;
+    let search_query = raw_search.map(str::trim).unwrap_or_default().to_owned();
+
+    let (active_search, search_error) = match search::parse(raw_search) {
+        SearchState::Empty => (None, None),
+        SearchState::Active(term) => (Some(term), None),
+        SearchState::Invalid(message) => (None, Some(message.to_owned())),
+    };
+
+    // FR-RP-09: active search ignores the date filter, so hide period errors while searching.
+    let filter_error = if active_search.is_some() {
+        None
+    } else {
+        resolved_period.error
+    };
+
+    Ok(TransactionsListContext {
         timezone,
-        transactions,
-        daily_totals,
+        range: resolved_period.range,
+        filters: resolved_period.filters,
+        filter_error,
+        search_query,
+        active_search,
+        search_error,
     })
+}
+
+pub async fn list_page(
+    user_id: Uuid,
+    timezone: &str,
+    range: &DateRange,
+    active_search: Option<&str>,
+) -> laravel::Result<CursorPaginator<TransactionListItem>> {
+    let page = match active_search {
+        Some(term) => repository::list_page_search(user_id, timezone, term).await?,
+        None => repository::list_page_in_range(user_id, timezone, range).await?,
+    };
+
+    if page.items().is_empty() {
+        let empty = HashMap::new();
+        return Ok(page.map(|row| row.into_list_item(&empty)));
+    }
+
+    // Items are ordered newest-to-oldest, so last() has the earliest local_date and first() has the latest.
+    let tz = period::resolve_timezone(timezone);
+    let earliest = period::parse_date(page.items().last().map(|r| r.local_date.as_str()));
+    let latest = period::parse_date(page.items().first().map(|r| r.local_date.as_str()));
+
+    let daily_totals: HashMap<String, String> = match (earliest, latest) {
+        (Some(start_date), Some(end_date)) => {
+            let (window_start, window_end) = period::date_window_utc(start_date, end_date, &tz)?;
+            repository::daily_totals_for_window(user_id, timezone, window_start, window_end, active_search)
+                .await?
+                .into_iter()
+                .map(|entry| (entry.local_date, entry.total))
+                .collect()
+        }
+        _ => HashMap::new(),
+    };
+
+    Ok(page.map(|row| row.into_list_item(&daily_totals)))
+}
+
+pub async fn list_totals(
+    user_id: Uuid,
+    range: &DateRange,
+    active_search: Option<&str>,
+) -> laravel::Result<PeriodTotals> {
+    match active_search {
+        Some(term) => reports::service::search_totals(user_id, term).await,
+        None => reports::service::period_totals(user_id, range).await,
+    }
 }
 
 pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<TransactionDetail> {

@@ -1,5 +1,29 @@
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
 import { dateTimeLocalToIso, isoToDateTimeLocal, nowDateTimeLocal } from './format';
+import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
+
+export const MIN_SEARCH_CHARS = 3;
+export const MAX_SEARCH_CHARS = 100;
+
+export const TRANSACTIONS_RELOAD_PROPS = [
+    'transactions',
+    'totals',
+    'filters',
+    'searchQuery',
+    'isSearching',
+    'filterError',
+    'searchError',
+];
+
+export interface CursorPaginator<T> {
+    data: T[];
+    path: string;
+    per_page: number;
+    next_cursor: string | null;
+    next_page_url: string | null;
+    prev_cursor: string | null;
+    prev_page_url: string | null;
+}
 
 export interface TransactionCategoryRef {
     category_id: string;
@@ -18,11 +42,7 @@ export interface TransactionListItem extends TransactionCategoryRef {
     spent_at: string;
     effective_at: string;
     local_date: string;
-}
-
-export interface DailyTotal {
-    local_date: string;
-    total: string;
+    day_total: string;
 }
 
 export interface TransactionDetail extends TransactionCategoryRef {
@@ -66,11 +86,7 @@ export function transactionCategoryLabel(item: TransactionCategoryRef, defaults:
     return categoryLabel({ key: item.category_key, name: item.category_name }, defaults);
 }
 
-export function groupTransactionsByDay(
-    transactions: TransactionListItem[],
-    dailyTotals: DailyTotal[],
-): TransactionDayGroup[] {
-    const totalsByDate = new Map(dailyTotals.map((entry) => [entry.local_date, entry.total]));
+export function groupTransactionsByDay(transactions: TransactionListItem[]): TransactionDayGroup[] {
     const groups: TransactionDayGroup[] = [];
 
     for (const item of transactions) {
@@ -80,13 +96,61 @@ export function groupTransactionsByDay(
         } else {
             groups.push({
                 localDate: item.local_date,
-                total: totalsByDate.get(item.local_date) ?? item.amount,
+                total: item.day_total,
                 items: [item],
             });
         }
     }
 
     return groups;
+}
+
+function unicodeCharCount(value: string): number {
+    return Array.from(value).length;
+}
+
+export function searchValidationHint(raw: string): string | null {
+    const trimmed = raw.trim();
+    const length = unicodeCharCount(trimmed);
+    if (length === 0) {
+        return null;
+    }
+    if (length < MIN_SEARCH_CHARS) {
+        return `Enter at least ${MIN_SEARCH_CHARS} characters to search.`;
+    }
+    if (length > MAX_SEARCH_CHARS) {
+        return `Enter a search term up to ${MAX_SEARCH_CHARS} characters.`;
+    }
+    return null;
+}
+
+export function shouldAutoReloadSearch(raw: string, currentServerQuery: string, isSearching: boolean): boolean {
+    const trimmed = raw.trim();
+    if (trimmed === currentServerQuery) {
+        return false;
+    }
+    const length = unicodeCharCount(trimmed);
+    if (length === 0) {
+        return isSearching || currentServerQuery.length > 0;
+    }
+    return length >= MIN_SEARCH_CHARS && length <= MAX_SEARCH_CHARS;
+}
+
+export function buildTransactionsReloadParams(
+    period: PeriodQueryParams,
+    rawSearch: string,
+): Record<string, string | undefined> {
+    const trimmed = rawSearch.trim();
+    return {
+        ...buildPeriodQueryParams(period),
+        q: trimmed.length > 0 ? trimmed : undefined,
+        cursor: undefined,
+    };
+}
+
+export function transactionsCountLabel(count: number, isSearching: boolean): string {
+    const noun = count === 1 ? 'expense' : 'expenses';
+    return isSearching ? `${count} matching ${noun}` : `${count} ${noun}`;
 }
 
 export function buildTransactionFormState(

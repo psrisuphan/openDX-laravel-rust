@@ -120,7 +120,10 @@ async fn transaction_crud_validation_and_optimistic_concurrency(app: Application
     assert_eq!(saved_amount, "85.50");
 
     // List and detail pages render (SCR-03, SCR-06, FR-TX-09)
-    let list_page = app.get("/transactions").acting_as(&user).await;
+    let list_page = app
+        .get("/transactions?period=month&date=2026-12-08")
+        .acting_as(&user)
+        .await;
     list_page.assert_ok();
     assert!(list_page.text().contains(title));
 

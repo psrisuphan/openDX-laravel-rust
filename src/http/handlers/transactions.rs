@@ -4,7 +4,17 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::auth::model::User;
+use crate::reports::period::PeriodQueryInput;
 use crate::transactions::{repository, service};
+
+#[laravel::query]
+pub struct TransactionsQuery {
+    period: Option<String>,
+    date: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    q: Option<String>,
+}
 
 #[laravel::input]
 #[validate(anyone)]
@@ -28,14 +38,42 @@ pub struct UpdateTransactionInput {
 }
 
 #[laravel::auth::page(home)]
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    let data = service::list_active(user.id).await?;
+pub async fn index(user: Authenticated<User>, Query(query): Query<TransactionsQuery>) -> laravel::Result<Page> {
+    let ctx = service::resolve_list_context(
+        user.id,
+        PeriodQueryInput {
+            period: query.period.as_deref(),
+            date: query.date.as_deref(),
+            from: query.from.as_deref(),
+            to: query.to.as_deref(),
+        },
+        query.q.as_deref(),
+    )
+    .await?;
+
+    let user_id = user.id;
+    let range = ctx.range;
+    let is_searching = ctx.active_search.is_some();
+    let page_tz = ctx.timezone.clone();
+    let page_search = ctx.active_search.clone();
+    let totals_search = ctx.active_search;
+
     Ok(inertia::render(
         "Transactions",
         props! {
-            timezone => data.timezone,
-            transactions => data.transactions,
-            dailyTotals => data.daily_totals,
+            timezone => ctx.timezone,
+            filters => ctx.filters,
+            searchQuery => ctx.search_query,
+            isSearching => is_searching,
+            filterError => ctx.filter_error,
+            searchError => ctx.search_error,
+            totals => inertia::lazy(move || async move {
+                service::list_totals(user_id, &range, totals_search.as_deref()).await
+            }),
+            transactions => inertia::scroll_with(move || async move {
+                service::list_page(user_id, &page_tz, &range, page_search.as_deref()).await
+            })
+            .match_on("data.id"),
         },
     ))
 }

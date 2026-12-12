@@ -3,6 +3,7 @@ pub mod auth;
 mod categories;
 pub mod config;
 pub mod http;
+pub mod reports;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 mod seeders;

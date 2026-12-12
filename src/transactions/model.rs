@@ -1,7 +1,55 @@
-use laravel::{db, str::Uuid};
+use std::collections::HashMap;
+
+use laravel::{db, str::Uuid, time::Timestamp};
 use serde::Serialize;
 
-#[derive(db::FromRow, Serialize)]
+/// Internal query row for cursor-paginated transaction lists.
+/// `cursor_effective_at` keeps full PostgreSQL `timestamptz` microsecond precision for keyset pagination.
+#[derive(db::FromRow)]
+pub struct TransactionListRow {
+    pub id: Uuid,
+    #[allow(dead_code)]
+    pub cursor_effective_at: Timestamp,
+    pub title: String,
+    pub amount: String,
+    pub note: Option<String>,
+    pub spent_at: String,
+    pub effective_at: String,
+    pub local_date: String,
+    pub category_id: Uuid,
+    pub category_key: Option<String>,
+    pub category_name: Option<String>,
+    pub category_icon: String,
+    pub category_color: String,
+    pub category_is_hidden: bool,
+}
+
+impl TransactionListRow {
+    pub fn into_list_item(self, daily_totals: &HashMap<String, String>) -> TransactionListItem {
+        let day_total = daily_totals
+            .get(&self.local_date)
+            .cloned()
+            .unwrap_or_else(|| self.amount.clone());
+        TransactionListItem {
+            id: self.id,
+            title: self.title,
+            amount: self.amount,
+            note: self.note,
+            spent_at: self.spent_at,
+            effective_at: self.effective_at,
+            local_date: self.local_date,
+            day_total,
+            category_id: self.category_id,
+            category_key: self.category_key,
+            category_name: self.category_name,
+            category_icon: self.category_icon,
+            category_color: self.category_color,
+            category_is_hidden: self.category_is_hidden,
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct TransactionListItem {
     pub id: Uuid,
     pub title: String,
@@ -10,6 +58,7 @@ pub struct TransactionListItem {
     pub spent_at: String,
     pub effective_at: String,
     pub local_date: String,
+    pub day_total: String,
     pub category_id: Uuid,
     pub category_key: Option<String>,
     pub category_name: Option<String>,
