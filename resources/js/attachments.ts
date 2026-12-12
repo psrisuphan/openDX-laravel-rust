@@ -289,13 +289,16 @@ export function useAttachmentField({
     }
 
     async function handleFilePicked(file: File | null) {
-        selectionIdRef.current += 1;
-        const selectionId = selectionIdRef.current;
-        onClearServerError();
-
+        // Some browsers fire `change` with an empty FileList when the picker is cancelled. That is
+        // not a new selection: leave any in-flight optimisation alone so it can still finish and
+        // clear `compressing` (otherwise Submit would stay disabled).
         if (!file) {
             return;
         }
+
+        selectionIdRef.current += 1;
+        const selectionId = selectionIdRef.current;
+        onClearServerError();
 
         setClientError(null);
         setCompressing(true);
