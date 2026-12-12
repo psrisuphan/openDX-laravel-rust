@@ -7,6 +7,7 @@ import { FieldError } from '../components/FormControls';
 import { TagsInput } from '../components/TagsInput';
 import { Workspace } from '../components/Workspace';
 import { todayLocalDate } from '../format';
+import { useI18n } from '../i18n';
 import { commitPendingTag, paymentMethodHint } from '../tags';
 import {
     buildTransactionFormState,
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export default function TransactionForm({ timezone, categories, defaults, transaction }: Props) {
+    const { locale } = useI18n();
     const isEditing = transaction !== null;
     const todayDate = todayLocalDate(timezone);
     const selectable = selectableCategories(categories, transaction?.category_id ?? null);
@@ -156,7 +158,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                             >
                                 {selectable.map((category) => (
                                     <option key={category.id} value={category.id}>
-                                        {categoryLabel(category, defaults)}
+                                        {categoryLabel(category, defaults, locale)}
                                         {category.is_hidden ? ' (hidden)' : ''}
                                     </option>
                                 ))}

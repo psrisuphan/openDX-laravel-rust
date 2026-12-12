@@ -1,5 +1,6 @@
 import type { DefaultCategory } from '../categories';
 import { formatThb } from '../format';
+import { useI18n } from '../i18n';
 import { computePieSlices, pieChartAriaLabel, summaryCountLabel, type CategoryBreakdownItem } from '../reports';
 
 interface CategoryPieChartProps {
@@ -8,7 +9,8 @@ interface CategoryPieChartProps {
 }
 
 export function CategoryPieChart({ items, defaults }: CategoryPieChartProps) {
-    const slices = computePieSlices(items, defaults);
+    const { locale } = useI18n();
+    const slices = computePieSlices(items, defaults, locale);
 
     if (slices.length === 0) {
         return (
@@ -52,7 +54,7 @@ export function CategoryPieChart({ items, defaults }: CategoryPieChartProps) {
                                 </div>
                             </div>
                             <div className="shrink-0 text-right tabular-nums">
-                                <p className="font-semibold">{formatThb(slice.total)}</p>
+                                <p className="font-semibold">{formatThb(slice.total, locale)}</p>
                                 <p className="muted-text">{slice.percentageLabel}</p>
                             </div>
                         </li>

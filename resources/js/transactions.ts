@@ -3,12 +3,14 @@ import { categoryLabel, type Category, type DefaultCategory } from './categories
 import {
     dateTimeLocalToIso,
     formatDateHeading,
+    formatDateShort,
     formatDateTime,
     isoToDateTimeLocal,
     isoToLocalDate,
     nowDateTimeLocal,
     todayLocalDate,
 } from './format';
+import type { Locale } from './i18n';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
 import { unicodeCharCount } from './tags';
 
@@ -131,8 +133,12 @@ export interface TransactionFormState {
     remove_attachment: boolean;
 }
 
-export function transactionCategoryLabel(item: TransactionCategoryRef, defaults: DefaultCategory[]): string {
-    return categoryLabel({ key: item.category_key, name: item.category_name }, defaults);
+export function transactionCategoryLabel(
+    item: TransactionCategoryRef,
+    defaults: DefaultCategory[],
+    locale: Locale = 'en',
+): string {
+    return categoryLabel({ key: item.category_key, name: item.category_name }, defaults, locale);
 }
 
 export function groupTransactionsByDay(transactions: TransactionListItem[]): TransactionDayGroup[] {
@@ -323,8 +329,11 @@ export function transactionEditButtonClass(canConfirmPayment: boolean): string {
     return canConfirmPayment ? 'btn' : 'btn-primary';
 }
 
-export function pendingDueDate(item: Pick<PendingTransactionItem, 'occurrence_date' | 'due_local_date'>): string {
-    return item.occurrence_date ?? item.due_local_date;
+export function pendingDueDate(
+    item: Pick<PendingTransactionItem, 'occurrence_date' | 'due_local_date'>,
+    locale: Locale = 'en',
+): string {
+    return formatDateShort(item.occurrence_date ?? item.due_local_date, locale);
 }
 
 export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_pending' | 'is_auto_paid'>): string {
@@ -340,21 +349,23 @@ export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_
 export function transactionPrimaryTimeValue(
     detail: Pick<TransactionDetail, 'is_pending' | 'occurrence_date' | 'effective_at'>,
     timezone: string,
+    locale: Locale = 'en',
 ): string {
     if (detail.is_pending && detail.occurrence_date) {
-        return formatDateHeading(detail.occurrence_date);
+        return formatDateHeading(detail.occurrence_date, locale);
     }
-    return formatDateTime(detail.effective_at, timezone);
+    return formatDateTime(detail.effective_at, timezone, locale);
 }
 
 export function transactionOriginalDueValue(
     detail: Pick<TransactionDetail, 'occurrence_date' | 'due_at'>,
     timezone: string,
+    locale: Locale = 'en',
 ): string {
     if (detail.occurrence_date) {
-        return formatDateHeading(detail.occurrence_date);
+        return formatDateHeading(detail.occurrence_date, locale);
     }
-    return detail.due_at ? formatDateTime(detail.due_at, timezone) : '';
+    return detail.due_at ? formatDateTime(detail.due_at, timezone, locale) : '';
 }
 
 export function buildTransactionFormState(

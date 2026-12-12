@@ -4,6 +4,7 @@ import { categoryLabel, selectableCategories, type Category, type DefaultCategor
 import { FieldError } from '../components/FormControls';
 import { TagsInput } from '../components/TagsInput';
 import { Workspace } from '../components/Workspace';
+import { useI18n } from '../i18n';
 import {
     buildRecurringFormState,
     buildRecurringPayload,
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export default function RecurringForm({ timezone, categories, defaults, rule }: Props) {
+    const { locale } = useI18n();
     const isEditing = rule !== null;
     const selectable = selectableCategories(categories, rule?.category_id ?? null);
     const noSelectableCategories = selectable.length === 0;
@@ -129,7 +131,7 @@ export default function RecurringForm({ timezone, categories, defaults, rule }: 
                             >
                                 {selectable.map((category) => (
                                     <option key={category.id} value={category.id}>
-                                        {categoryLabel(category, defaults)}
+                                        {categoryLabel(category, defaults, locale)}
                                         {category.is_hidden ? ' (hidden)' : ''}
                                     </option>
                                 ))}

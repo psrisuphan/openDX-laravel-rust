@@ -1,5 +1,6 @@
 import type { Category } from './categories';
-import { todayLocalDate } from './format';
+import { formatDateShort, todayLocalDate } from './format';
+import type { Locale } from './i18n';
 import type { TransactionCategoryRef } from './transactions';
 
 export type FrequencyUnit = 'day' | 'week' | 'month' | 'year';
@@ -67,10 +68,14 @@ export function formatFrequency(unit: string, interval: number): string {
     return interval === 1 ? `Every ${base}` : `Every ${interval} ${base}${plural}`;
 }
 
-export function formatScheduleSummary(rule: Pick<RecurringRuleItem, 'start_date' | 'end_date'>): string {
+export function formatScheduleSummary(
+    rule: Pick<RecurringRuleItem, 'start_date' | 'end_date'>,
+    locale: Locale = 'en',
+): string {
+    const start = formatDateShort(rule.start_date, locale);
     return rule.end_date
-        ? `Starts ${rule.start_date} · Ends ${rule.end_date}`
-        : `Starts ${rule.start_date} · No end date`;
+        ? `Starts ${start} · Ends ${formatDateShort(rule.end_date, locale)}`
+        : `Starts ${start} · No end date`;
 }
 
 export function buildRecurringFormState(

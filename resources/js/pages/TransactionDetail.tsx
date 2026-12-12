@@ -5,6 +5,7 @@ import type { DefaultCategory } from '../categories';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { Workspace } from '../components/Workspace';
 import { formatDateTime, formatThb } from '../format';
+import { useI18n } from '../i18n';
 import {
     tagFilterHref,
     transactionEditButtonClass,
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export default function TransactionDetail({ timezone, transaction, defaults }: Props) {
+    const { locale } = useI18n();
     const [deleting, setDeleting] = useState(false);
     const [updatingStatus, setUpdatingStatus] = useState(false);
     const [imageError, setImageError] = useState(false);
@@ -79,7 +81,7 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
         <Workspace title={transaction.title}>
             <div className="card space-y-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-4">
-                    <p className="text-3xl font-semibold tabular-nums">{formatThb(transaction.amount)}</p>
+                    <p className="text-3xl font-semibold tabular-nums">{formatThb(transaction.amount, locale)}</p>
                     <div className="flex flex-wrap items-center gap-2">
                         <span className={transactionStatusBadgeClass(transaction.is_pending)}>{statusLabel}</span>
                         {transaction.recurring_rule_id && <span className="badge">Recurring</span>}
@@ -90,21 +92,23 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
                 <dl className="grid gap-3 border-t border-slate-300 pt-4 text-sm sm:grid-cols-2 dark:border-slate-700">
                     <div>
                         <dt className="muted-text">{primaryTimeLabel}</dt>
-                        <dd className="font-medium">{transactionPrimaryTimeValue(transaction, timezone)}</dd>
+                        <dd className="font-medium">{transactionPrimaryTimeValue(transaction, timezone, locale)}</dd>
                     </div>
                     {!transaction.is_pending && transaction.due_at && (
                         <div>
                             <dt className="muted-text">Original due at</dt>
-                            <dd className="font-medium">{transactionOriginalDueValue(transaction, timezone)}</dd>
+                            <dd className="font-medium">
+                                {transactionOriginalDueValue(transaction, timezone, locale)}
+                            </dd>
                         </div>
                     )}
                     <div>
                         <dt className="muted-text">Last updated</dt>
-                        <dd className="font-medium">{formatDateTime(transaction.updated_at, timezone)}</dd>
+                        <dd className="font-medium">{formatDateTime(transaction.updated_at, timezone, locale)}</dd>
                     </div>
                     <div>
                         <dt className="muted-text">Created</dt>
-                        <dd className="font-medium">{formatDateTime(transaction.created_at, timezone)}</dd>
+                        <dd className="font-medium">{formatDateTime(transaction.created_at, timezone, locale)}</dd>
                     </div>
                     {transaction.payment_method && (
                         <div>

@@ -3,6 +3,7 @@ import type { DefaultCategory } from '../categories';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { Workspace } from '../components/Workspace';
 import { formatThb } from '../format';
+import { useI18n } from '../i18n';
 import { notificationAutoPaidLabel, type NotificationItem } from '../notifications';
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export default function Notifications({ timezone, notifications, defaults }: Props) {
+    const { locale } = useI18n();
     return (
         <Workspace title="Notifications">
             <p className="muted-text mb-6">
@@ -38,11 +40,13 @@ export default function Notifications({ timezone, notifications, defaults }: Pro
                                     <div className="flex flex-wrap items-center gap-2">
                                         <CategoryBadge item={item} defaults={defaults} />
                                         <span className="muted-text">
-                                            {notificationAutoPaidLabel(item.due_at, timezone)}
+                                            {notificationAutoPaidLabel(item.due_at, timezone, locale)}
                                         </span>
                                     </div>
                                 </div>
-                                <span className="shrink-0 font-semibold tabular-nums">{formatThb(item.amount)}</span>
+                                <span className="shrink-0 font-semibold tabular-nums">
+                                    {formatThb(item.amount, locale)}
+                                </span>
                             </Link>
                         </li>
                     ))}

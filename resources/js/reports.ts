@@ -1,5 +1,6 @@
 import { categoryColorHex, categoryLabel, type DefaultCategory } from './categories';
-import { utcMillis } from './format';
+import { intlLocale, utcMillis } from './format';
+import type { Locale } from './i18n';
 
 export type PeriodKind = 'day' | 'week' | 'month' | 'custom';
 
@@ -95,15 +96,17 @@ function parseUtcDate(localDate: string): Date | null {
     return new Date(utcMillis(year, month - 1, day));
 }
 
-export function formatPeriodRangeLabel(filters: PeriodFilters): string {
+export function formatPeriodRangeLabel(filters: PeriodFilters, locale: Locale = 'en'): string {
     const start = parseUtcDate(filters.start_date);
     const end = parseUtcDate(filters.end_date);
     if (!start || !end) {
         return `${filters.start_date} – ${filters.end_date}`;
     }
 
+    const tag = intlLocale(locale);
+
     if (filters.period === 'month') {
-        return new Intl.DateTimeFormat(undefined, {
+        return new Intl.DateTimeFormat(tag, {
             year: 'numeric',
             month: 'long',
             timeZone: 'UTC',
@@ -111,7 +114,7 @@ export function formatPeriodRangeLabel(filters: PeriodFilters): string {
     }
 
     if (filters.period === 'day' || filters.start_date === filters.end_date) {
-        return new Intl.DateTimeFormat(undefined, {
+        return new Intl.DateTimeFormat(tag, {
             weekday: 'short',
             year: 'numeric',
             month: 'short',
@@ -120,7 +123,7 @@ export function formatPeriodRangeLabel(filters: PeriodFilters): string {
         }).format(start);
     }
 
-    const fmt = new Intl.DateTimeFormat(undefined, {
+    const fmt = new Intl.DateTimeFormat(tag, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
@@ -176,7 +179,11 @@ function sliceArcPath(startAngle: number, endAngle: number): string {
 }
 
 /** Converts category spending breakdown into SVG pie geometry and labels (FR-RP-04, FR-CA-06). */
-export function computePieSlices(items: CategoryBreakdownItem[], defaults: DefaultCategory[]): PieSlice[] {
+export function computePieSlices(
+    items: CategoryBreakdownItem[],
+    defaults: DefaultCategory[],
+    locale: Locale = 'en',
+): PieSlice[] {
     const amounts = items.map((item) => Math.max(0, Number(item.total) || 0));
     const grandTotal = amounts.reduce((sum, value) => sum + value, 0);
     if (grandTotal <= 0) {
@@ -201,7 +208,7 @@ export function computePieSlices(items: CategoryBreakdownItem[], defaults: Defau
 
             return {
                 categoryId: item.category_id,
-                label: categoryLabel({ key: item.category_key, name: item.category_name }, defaults),
+                label: categoryLabel({ key: item.category_key, name: item.category_name }, defaults, locale),
                 isHidden: item.category_is_hidden,
                 colorHex: categoryColorHex(item.category_color),
                 total: item.total,
