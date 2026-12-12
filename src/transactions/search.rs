@@ -40,6 +40,9 @@ pub fn parse_tag_filter(raw: Option<&str>) -> TagFilterState {
     if count == 0 {
         return TagFilterState::Empty;
     }
+    if trimmed.chars().any(char::is_control) {
+        return TagFilterState::Invalid("Tag filter cannot contain control characters.");
+    }
     if count > MAX_TAG_CHARS {
         return TagFilterState::Invalid("Tag filter must be up to 50 characters.");
     }
@@ -99,6 +102,15 @@ mod tests {
 
         let too_long = "ต".repeat(MAX_TAG_CHARS + 1);
         assert!(matches!(parse_tag_filter(Some(&too_long)), TagFilterState::Invalid(_)));
+
+        assert!(matches!(
+            parse_tag_filter(Some("work\0bad")),
+            TagFilterState::Invalid(_)
+        ));
+        assert!(matches!(
+            parse_tag_filter(Some("work\nbad")),
+            TagFilterState::Invalid(_)
+        ));
     }
 
     #[test]

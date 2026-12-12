@@ -87,7 +87,7 @@ async fn payment_method_and_tags_crud_validation_and_concurrency(app: Applicatio
     let user = create_test_user("pmtags").await;
     let category_id = first_active_category(user.id).await;
 
-    // Invalid payment_method (>50 chars) rejected (FR-VA-04)
+    // Invalid payment_method (>50 chars or control chars incl. NUL) rejected (FR-VA-04)
     let long_pm = "ก".repeat(51);
     app.post("/transactions")
         .acting_as(&user)
@@ -103,7 +103,21 @@ async fn payment_method_and_tags_crud_validation_and_concurrency(app: Applicatio
         .await
         .assert_invalid(&["payment_method"]);
 
-    // Blank tag, >50 char tag, >10 tags, case-insensitive duplicates rejected (FR-TG-02, FR-VA-04, FR-VA-05)
+    app.post("/transactions")
+        .acting_as(&user)
+        .json(&CreatePayload {
+            title: "Coffee",
+            amount: "95.00",
+            category_id: category_id.to_string(),
+            spent_at: "2026-12-08T05:30:00Z",
+            note: "",
+            payment_method: "Cash\0Card",
+            tags: vec![],
+        })
+        .await
+        .assert_invalid(&["payment_method"]);
+
+    // Blank tag, control char (NUL), >50 char tag, >10 tags, case-insensitive duplicates rejected
     app.post("/transactions")
         .acting_as(&user)
         .json(&CreatePayload {
@@ -114,6 +128,20 @@ async fn payment_method_and_tags_crud_validation_and_concurrency(app: Applicatio
             note: "",
             payment_method: "",
             tags: vec!["   "],
+        })
+        .await
+        .assert_invalid(&["tags"]);
+
+    app.post("/transactions")
+        .acting_as(&user)
+        .json(&CreatePayload {
+            title: "Coffee",
+            amount: "95.00",
+            category_id: category_id.to_string(),
+            spent_at: "2026-12-08T05:30:00Z",
+            note: "",
+            payment_method: "",
+            tags: vec!["bad\0tag"],
         })
         .await
         .assert_invalid(&["tags"]);
@@ -569,7 +597,7 @@ async fn tag_search_tag_filter_combined_totals_isolation_and_summary_exclusion(a
             totals.paid_total == "250.00" && totals.paid_count == 2
         });
 
-    // 5. Invalid ?tag (>50 chars) surfaces tagError and falls back without filtering
+    // 5. Invalid ?tag (>50 chars or NUL control char) surfaces tagError instead of 500
     let long_tag = "z".repeat(51);
     let invalid_tag = app
         .get(format!("/transactions?period=month&date=2026-12-08&tag={long_tag}"))
@@ -579,6 +607,18 @@ async fn tag_search_tag_filter_combined_totals_isolation_and_summary_exclusion(a
     invalid_tag
         .assert_inertia()
         .satisfies::<String>("tagError", |v| v == "Tag filter must be up to 50 characters.")
+        .satisfies::<TotalsProp>("totals", |totals| {
+            totals.paid_total == "520.00" && totals.paid_count == 5
+        });
+
+    let nul_tag = app
+        .get("/transactions?period=month&date=2026-12-08&tag=work%00bad")
+        .acting_as(&user_a)
+        .await;
+    nul_tag.assert_ok();
+    nul_tag
+        .assert_inertia()
+        .satisfies::<String>("tagError", |v| v == "Tag filter cannot contain control characters.")
         .satisfies::<TotalsProp>("totals", |totals| {
             totals.paid_total == "520.00" && totals.paid_count == 5
         });

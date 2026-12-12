@@ -24,8 +24,6 @@ use super::{
 };
 
 const VERSION_CONFLICT_MESSAGE: &str = "This transaction was modified elsewhere. Reload the page and try again.";
-/// Maximum Unicode character length of a payment method (FR-VA-04, FR-PM-01).
-pub const MAX_PAYMENT_METHOD_CHARS: usize = 50;
 
 enum UpdateTxOutcome {
     Conflict,
@@ -383,18 +381,6 @@ pub async fn empty_trash(user_id: Uuid) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Validates and trims an optional free-text payment method (FR-PM-01, FR-VA-04).
-/// Shared with Phase 6 recurring rules. Blank input normalizes to `Ok(None)`.
-pub fn validate_payment_method(raw: Option<&str>) -> Result<Option<String>, &'static str> {
-    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    if trimmed.chars().count() > MAX_PAYMENT_METHOD_CHARS {
-        return Err("Enter a payment method up to 50 characters.");
-    }
-    Ok(Some(trimmed.to_owned()))
-}
-
 async fn validate(
     user_id: Uuid,
     input: &TransactionWriteInput<'_>,
@@ -439,7 +425,7 @@ async fn validate(
         invalid!(note => "Enter a note up to 1,000 characters.");
     }
 
-    let payment_method = match validate_payment_method(input.payment_method) {
+    let payment_method = match tags::validate_payment_method(input.payment_method) {
         Ok(value) => value,
         Err(message) => invalid!(payment_method => message),
     };
@@ -458,26 +444,4 @@ async fn validate(
         payment_method,
         tags,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validates_payment_method_bounds() {
-        assert_eq!(validate_payment_method(None), Ok(None));
-        assert_eq!(validate_payment_method(Some("")), Ok(None));
-        assert_eq!(validate_payment_method(Some("   \t ")), Ok(None));
-        assert_eq!(
-            validate_payment_method(Some("  PromptPay  ")),
-            Ok(Some("PromptPay".to_owned()))
-        );
-
-        let exact = "ก".repeat(MAX_PAYMENT_METHOD_CHARS);
-        assert_eq!(validate_payment_method(Some(&exact)), Ok(Some(exact)));
-
-        let too_long = "ก".repeat(MAX_PAYMENT_METHOD_CHARS + 1);
-        assert!(validate_payment_method(Some(&too_long)).is_err());
-    }
 }
