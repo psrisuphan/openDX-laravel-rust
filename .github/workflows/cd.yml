@@ -57,3 +57,43 @@ jobs:
                   labels: ${{ steps.meta.outputs.labels }}
                   cache-from: type=gha
                   cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max' || '' }}
+
+    # Keeps GHCR from growing forever: after each master publish, delete image versions older than
+    # the newest KEEP tagged images. Untagged versions are the child manifests (platform image,
+    # provenance attestation) that a tagged index points to; they are pushed just before their
+    # index, so everything created more than SLACK seconds before the oldest kept tag is safe to drop.
+    prune:
+        name: Prune old images
+        needs: image
+        if: github.ref == 'refs/heads/master'
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            packages: write
+        env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            KEEP: 10
+            SLACK: 300
+        steps:
+            - name: Delete image versions older than the newest tagged images
+              run: |
+                  set -euo pipefail
+                  package="${GITHUB_REPOSITORY#*/}"
+                  versions="/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package,,}/versions"
+                  gh api --paginate "$versions" --jq '.[] | [.id, .created_at, (.metadata.container.tags | length)] | @tsv' > versions.tsv
+
+                  cutoff=$(awk -F'\t' '$3 > 0' versions.tsv | sort -t$'\t' -k2,2r | sed -n "${KEEP}p" | cut -f2)
+                  if [ -z "$cutoff" ]; then
+                      echo "Fewer than $KEEP tagged images; nothing to delete."
+                      exit 0
+                  fi
+                  cutoff_epoch=$(( $(date -d "$cutoff" +%s) - SLACK ))
+
+                  deleted=0
+                  while IFS=$'\t' read -r id created _; do
+                      if [ "$(date -d "$created" +%s)" -lt "$cutoff_epoch" ]; then
+                          gh api -X DELETE "$versions/$id" --silent
+                          deleted=$((deleted + 1))
+                      fi
+                  done < versions.tsv
+                  echo "Deleted $deleted version(s) created before $cutoff (minus ${SLACK}s)."
