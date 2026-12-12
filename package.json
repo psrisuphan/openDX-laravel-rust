@@ -10,7 +10,7 @@
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
-        "check": "vp check",
+        "check": "vp check && node scripts/check-server-messages.mjs",
         "check:fix": "vp check --fix"
     },
     "dependencies": {

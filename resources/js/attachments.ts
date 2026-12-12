@@ -1,4 +1,5 @@
 import { type ChangeEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import { translate, useI18n, type Locale, type MessageKey } from './i18n';
 
 export const MAX_ORIGINAL_BYTES = 15 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
@@ -15,6 +16,20 @@ const HEIC_EXTENSIONS = new Set(['heic', 'heif']);
 /** Shown when the server rejects the request body before validation (HTTP 413 from LimitUploads). */
 export const UPLOAD_TOO_LARGE_MESSAGE = 'Attachment must not exceed 2 MB.';
 
+export function uploadTooLargeMessage(locale: Locale = 'en'): string {
+    return translate(locale, 'validation.attachment.tooLarge');
+}
+
+export class AttachmentValidationError extends Error {
+    readonly messageKey: MessageKey;
+
+    constructor(messageKey: MessageKey, locale: Locale = 'en') {
+        super(translate(locale, messageKey));
+        this.name = 'AttachmentValidationError';
+        this.messageKey = messageKey;
+    }
+}
+
 /**
  * `onHttpException` handler for transaction form submits. A body over the route's upload limit is
  * rejected with a plain 413 page before Inertia validation runs, which Inertia would otherwise show in
@@ -23,11 +38,12 @@ export const UPLOAD_TOO_LARGE_MESSAGE = 'Attachment must not exceed 2 MB.';
 export function handleUploadTooLarge(
     response: { status: number },
     setAttachmentError: (message: string) => void,
+    locale: Locale = 'en',
 ): false | undefined {
     if (response.status !== 413) {
         return undefined;
     }
-    setAttachmentError(UPLOAD_TOO_LARGE_MESSAGE);
+    setAttachmentError(uploadTooLargeMessage(locale));
     return false;
 }
 
@@ -169,15 +185,15 @@ function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<B
  * Validates, resizes to at most 1600 px on the longest edge, converts to ~80% JPEG, and strips
  * EXIF/GPS metadata via canvas re-encoding before upload (FR-AT-01, FR-AT-03, FR-AT-07, NFR-07).
  */
-export async function prepareAttachmentImage(file: File): Promise<PreparedAttachment> {
+export async function prepareAttachmentImage(file: File, locale: Locale = 'en'): Promise<PreparedAttachment> {
     if (file.size === 0) {
-        throw new Error('The selected file is empty. Choose a valid JPEG, PNG, WebP, or HEIC image.');
+        throw new AttachmentValidationError('validation.attachment.empty', locale);
     }
     if (file.size > MAX_ORIGINAL_BYTES) {
-        throw new Error('Image must be 15 MB or smaller.');
+        throw new AttachmentValidationError('validation.attachment.originalTooLarge', locale);
     }
     if (!isSupportedImageFile(file)) {
-        throw new Error('Unsupported file type. Choose a JPEG, PNG, WebP, or HEIC image.');
+        throw new AttachmentValidationError('validation.attachment.unsupportedType', locale);
     }
 
     let decoded: DecodedImageSource;
@@ -185,9 +201,9 @@ export async function prepareAttachmentImage(file: File): Promise<PreparedAttach
         decoded = await decodeImageSource(file);
     } catch {
         if (isHeicFile(file)) {
-            throw new Error('This browser cannot convert HEIC images. Please choose a JPEG, PNG, or WebP image.');
+            throw new AttachmentValidationError('validation.attachment.heicUnsupported', locale);
         }
-        throw new Error('Unable to read this image. Please choose a valid JPEG, PNG, WebP, or HEIC file.');
+        throw new AttachmentValidationError('validation.attachment.unreadable', locale);
     }
 
     const canvas = document.createElement('canvas');
@@ -198,7 +214,7 @@ export async function prepareAttachmentImage(file: File): Promise<PreparedAttach
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-            throw new Error('Unable to optimize this image in the browser.');
+            throw new AttachmentValidationError('validation.attachment.optimizeFailed', locale);
         }
 
         // Fill white so transparent PNG/WebP areas stay light instead of turning black in JPEG.
@@ -212,7 +228,7 @@ export async function prepareAttachmentImage(file: File): Promise<PreparedAttach
         for (const quality of JPEG_QUALITY_STEPS) {
             blob = await canvasToJpegBlob(canvas, quality);
             if (!blob) {
-                throw new Error('Unable to optimize this image in the browser. Please try a smaller image.');
+                throw new AttachmentValidationError('validation.attachment.optimizeRetry', locale);
             }
             if (blob.size <= MAX_UPLOAD_BYTES) {
                 break;
@@ -220,10 +236,10 @@ export async function prepareAttachmentImage(file: File): Promise<PreparedAttach
         }
 
         if (!blob) {
-            throw new Error('Unable to optimize this image in the browser. Please try a smaller image.');
+            throw new AttachmentValidationError('validation.attachment.optimizeRetry', locale);
         }
         if (blob.size > MAX_UPLOAD_BYTES) {
-            throw new Error('Resized image still exceeds 2 MB. Please choose a smaller image.');
+            throw new AttachmentValidationError('validation.attachment.resizedTooLarge', locale);
         }
 
         return {
@@ -277,12 +293,15 @@ export function useAttachmentField({
     onToggleRemove,
     onClearServerError,
 }: UseAttachmentFieldOptions): AttachmentFieldController {
+    const { locale, t } = useI18n();
     const inputRef = useRef<HTMLInputElement>(null);
     const selectionIdRef = useRef(0);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [selectedMeta, setSelectedMeta] = useState<{ width: number; height: number; size: number } | null>(null);
     const [compressing, setCompressing] = useState(false);
-    const [clientError, setClientError] = useState<string | null>(null);
+    const [clientErrorKey, setClientErrorKey] = useState<MessageKey | null>(null);
+    const [clientErrorFallback, setClientErrorFallback] = useState<string | null>(null);
+    const clientError = clientErrorKey ? t(clientErrorKey) : clientErrorFallback;
 
     useEffect(() => {
         return () => {
@@ -319,10 +338,11 @@ export function useAttachmentField({
         const selectionId = selectionIdRef.current;
         onClearServerError();
 
-        setClientError(null);
+        setClientErrorKey(null);
+        setClientErrorFallback(null);
         setCompressing(true);
         try {
-            const prepared = await prepareAttachmentImage(file);
+            const prepared = await prepareAttachmentImage(file, locale);
             if (selectionIdRef.current !== selectionId) {
                 return;
             }
@@ -338,7 +358,16 @@ export function useAttachmentField({
             replacePreview(null);
             setSelectedMeta(null);
             onSelectFile(null);
-            setClientError(error instanceof Error ? error.message : 'Unable to process this image.');
+            if (error instanceof AttachmentValidationError) {
+                setClientErrorKey(error.messageKey);
+                setClientErrorFallback(null);
+            } else if (error instanceof Error && error.message) {
+                setClientErrorKey(null);
+                setClientErrorFallback(error.message);
+            } else {
+                setClientErrorKey('validation.attachment.processFailed');
+                setClientErrorFallback(null);
+            }
         } finally {
             if (selectionIdRef.current === selectionId) {
                 setCompressing(false);
@@ -351,10 +380,15 @@ export function useAttachmentField({
         void handleFilePicked(picked);
     }
 
+    function clearClientError() {
+        setClientErrorKey(null);
+        setClientErrorFallback(null);
+    }
+
     function clearSelected() {
         selectionIdRef.current += 1;
         setCompressing(false);
-        setClientError(null);
+        clearClientError();
         resetFileInput();
         replacePreview(null);
         setSelectedMeta(null);
@@ -365,7 +399,7 @@ export function useAttachmentField({
     function markRemove() {
         selectionIdRef.current += 1;
         setCompressing(false);
-        setClientError(null);
+        clearClientError();
         resetFileInput();
         replacePreview(null);
         setSelectedMeta(null);
@@ -380,7 +414,7 @@ export function useAttachmentField({
     }
 
     function dismissClientError() {
-        setClientError(null);
+        clearClientError();
         resetFileInput();
     }
 

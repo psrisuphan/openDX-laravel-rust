@@ -1,7 +1,10 @@
+import { useI18n } from '../i18n';
+
 export function FieldError({ message }: { message?: string }) {
+    const { translateServerMessage } = useI18n();
     return message ? (
         <p role="alert" className="field-error">
-            {message}
+            {translateServerMessage(message)}
         </p>
     ) : null;
 }

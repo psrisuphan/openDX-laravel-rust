@@ -80,7 +80,7 @@ export default function Transactions({
     }, [searchQuery]);
 
     const dayGroups = groupTransactionsByDay(transactions.data);
-    const localSearchHint = searchValidationHint(queryText);
+    const localSearchHint = searchValidationHint(queryText, locale);
     const displayedSearchError = localSearchHint ?? searchError ?? undefined;
     const activePeriodLabel = formatPeriodRangeLabel(filters, locale);
 

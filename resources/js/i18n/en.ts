@@ -46,6 +46,37 @@ export const en = {
             },
         },
     },
+    validation: {
+        tags: {
+            empty: 'Enter a tag before adding.',
+            tooLong: 'Each tag must be up to {max} characters.',
+            duplicate: 'Duplicate tags are not allowed.',
+            maxCount: 'You can add up to {max} tags.',
+        },
+        paymentMethod: {
+            tooLong: 'Enter a payment method up to {max} characters.',
+        },
+        search: {
+            tooShort: 'Enter at least {min} characters to search.',
+            tooLong: 'Enter a search term up to {max} characters.',
+        },
+        period: {
+            missingBounds: 'Choose both start and end dates.',
+            invalidOrder: 'Start date must be on or before end date.',
+        },
+        attachment: {
+            tooLarge: 'Attachment must not exceed 2 MB.',
+            empty: 'The selected file is empty. Choose a valid JPEG, PNG, WebP, or HEIC image.',
+            originalTooLarge: 'Image must be 15 MB or smaller.',
+            unsupportedType: 'Unsupported file type. Choose a JPEG, PNG, WebP, or HEIC image.',
+            heicUnsupported: 'This browser cannot convert HEIC images. Please choose a JPEG, PNG, or WebP image.',
+            unreadable: 'Unable to read this image. Please choose a valid JPEG, PNG, WebP, or HEIC file.',
+            optimizeFailed: 'Unable to optimize this image in the browser.',
+            optimizeRetry: 'Unable to optimize this image in the browser. Please try a smaller image.',
+            resizedTooLarge: 'Resized image still exceeds 2 MB. Please choose a smaller image.',
+            processFailed: 'Unable to process this image.',
+        },
+    },
 };
 
 export type Messages = typeof en;

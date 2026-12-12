@@ -1,6 +1,6 @@
 import { categoryColorHex, categoryLabel, type DefaultCategory } from './categories';
 import { intlLocale, utcMillis } from './format';
-import type { Locale } from './i18n';
+import { translate, type Locale } from './i18n';
 
 export type PeriodKind = 'day' | 'week' | 'month' | 'custom';
 
@@ -78,12 +78,12 @@ export function buildPeriodHref(basePath: string, filters: PeriodFilters): strin
     return `${basePath}?${params.toString()}`;
 }
 
-export function validateCustomRange(from: string, to: string): string | null {
+export function validateCustomRange(from: string, to: string, locale: Locale = 'en'): string | null {
     if (!from.trim() || !to.trim()) {
-        return 'Choose both start and end dates.';
+        return translate(locale, 'validation.period.missingBounds');
     }
     if (from > to) {
-        return 'Start date must be on or before end date.';
+        return translate(locale, 'validation.period.invalidOrder');
     }
     return null;
 }

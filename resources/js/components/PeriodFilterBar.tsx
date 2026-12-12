@@ -58,7 +58,7 @@ export function PeriodFilterBar({ filters, error, busy = false, onSelect }: Peri
 
     function applyCustom(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const validationError = validateCustomRange(from, to);
+        const validationError = validateCustomRange(from, to, locale);
         if (validationError) {
             setClientError(validationError);
             return;

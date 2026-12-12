@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { useI18n } from '../i18n';
 import { addTag, MAX_TAGS, removeTag, shouldAddTagOnKey } from '../tags';
 import { FieldError } from './FormControls';
 
@@ -23,11 +24,12 @@ export function TagsInput({
     serverError,
     disabled = false,
 }: Props) {
+    const { locale } = useI18n();
     const displayedError = clientError ?? serverError;
     const atLimit = tags.length >= MAX_TAGS;
 
     function handleAdd() {
-        const result = addTag(tags, pendingTag);
+        const result = addTag(tags, pendingTag, locale);
         if (result.error) {
             onClientErrorChange(result.error);
             return;

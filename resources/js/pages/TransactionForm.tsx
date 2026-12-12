@@ -24,7 +24,7 @@ interface Props {
 }
 
 export default function TransactionForm({ timezone, categories, defaults, transaction }: Props) {
-    const { locale } = useI18n();
+    const { locale, translateServerMessage } = useI18n();
     const isEditing = transaction !== null;
     const todayDate = todayLocalDate(timezone);
     const selectable = selectableCategories(categories, transaction?.category_id ?? null);
@@ -43,7 +43,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         onClearServerError: () => form.clearErrors('attachment'),
     });
 
-    const localPaymentMethodHint = paymentMethodHint(form.data.payment_method);
+    const localPaymentMethodHint = paymentMethodHint(form.data.payment_method, locale);
     const canSubmit = canSubmitTransactionForm(
         form.processing,
         noSelectableCategories,
@@ -66,7 +66,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         if (!canSubmit) {
             return;
         }
-        const committedTags = commitPendingTag(form.data.tags, pendingTag);
+        const committedTags = commitPendingTag(form.data.tags, pendingTag, locale);
         if (committedTags.error) {
             setTagClientError(committedTags.error);
             return;
@@ -80,7 +80,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         const submitOptions = {
             preserveScroll: true,
             onHttpException: (response: { status: number }) =>
-                handleUploadTooLarge(response, (message) => form.setError('attachment', message)),
+                handleUploadTooLarge(response, (message) => form.setError('attachment', message), locale),
         };
 
         if (isEditing) {
@@ -96,7 +96,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         <Workspace title={isEditing ? 'Edit expense' : 'Add expense'}>
             {form.errors.version && (
                 <div role="alert" className="alert-banner mb-6 flex flex-wrap items-center justify-between gap-3">
-                    <span>{form.errors.version}</span>
+                    <span>{translateServerMessage(form.errors.version)}</span>
                     {isEditing && (
                         <Link href={`/transactions/${transaction.id}/edit`} className="btn">
                             Reload latest

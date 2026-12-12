@@ -10,7 +10,7 @@ import {
     nowDateTimeLocal,
     todayLocalDate,
 } from './format';
-import type { Locale } from './i18n';
+import { translate, type Locale } from './i18n';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
 import { unicodeCharCount } from './tags';
 
@@ -160,17 +160,17 @@ export function groupTransactionsByDay(transactions: TransactionListItem[]): Tra
     return groups;
 }
 
-export function searchValidationHint(raw: string): string | null {
+export function searchValidationHint(raw: string, locale: Locale = 'en'): string | null {
     const trimmed = raw.trim();
     const length = unicodeCharCount(trimmed);
     if (length === 0) {
         return null;
     }
     if (length < MIN_SEARCH_CHARS) {
-        return `Enter at least ${MIN_SEARCH_CHARS} characters to search.`;
+        return translate(locale, 'validation.search.tooShort', { min: MIN_SEARCH_CHARS });
     }
     if (length > MAX_SEARCH_CHARS) {
-        return `Enter a search term up to ${MAX_SEARCH_CHARS} characters.`;
+        return translate(locale, 'validation.search.tooLong', { max: MAX_SEARCH_CHARS });
     }
     return null;
 }

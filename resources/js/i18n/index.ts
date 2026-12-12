@@ -9,6 +9,7 @@ import {
     type ReactNode,
 } from 'react';
 import { en, type Messages } from './en';
+import { translateServerMessage as translateServerMessageForLocale } from './serverMessages';
 import { th } from './th';
 
 export type Locale = 'en' | 'th';
@@ -110,12 +111,14 @@ export interface I18nContextValue {
     locale: Locale;
     setLocale: (next: Locale) => void;
     t: (key: MessageKey, params?: MessageParams) => string;
+    translateServerMessage: (message: string) => string;
 }
 
 const I18nContext = createContext<I18nContextValue>({
     locale: 'en',
     setLocale: () => {},
     t: (key, params) => translate('en', key, params),
+    translateServerMessage: (message) => message,
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -145,8 +148,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const t = useCallback((key: MessageKey, params?: MessageParams) => translate(locale, key, params), [locale]);
+    const translateServerMessage = useCallback(
+        (message: string) => translateServerMessageForLocale(message, locale),
+        [locale],
+    );
 
-    const value = useMemo<I18nContextValue>(() => ({ locale, setLocale, t }), [locale, setLocale, t]);
+    const value = useMemo<I18nContextValue>(
+        () => ({ locale, setLocale, t, translateServerMessage }),
+        [locale, setLocale, t, translateServerMessage],
+    );
 
     return createElement(I18nContext.Provider, { value }, children);
 }
