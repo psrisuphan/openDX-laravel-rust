@@ -46,7 +46,9 @@ jobs:
             - name: Install Rust toolchain
               run: rustup show active-toolchain || rustup toolchain install
 
-            - uses: Swatinem/rust-cache@v2
+            # Fail fast on formatting, type, and lint checks before compiling Rust.
+            - name: cargo fmt
+              run: cargo fmt --check
 
             - uses: actions/setup-node@v4
               with:
@@ -56,6 +58,17 @@ jobs:
             - name: Install frontend dependencies
               run: npm ci
 
+            - name: Type check
+              run: npm run types:check
+
+            - name: Lint and format check
+              run: npm run check
+
+            - name: Build frontend
+              run: npm run build
+
+            - uses: Swatinem/rust-cache@v2
+
             - name: Prepare environment
               run: |
                   sed "s|^DATABASE_URL=.*|DATABASE_URL=${DATABASE_URL}|; s|^APP_ENV=.*|APP_ENV=testing|" .env.example > .env
@@ -64,20 +77,8 @@ jobs:
             - name: Migrate database
               run: cargo run --locked -- migrate --force
 
-            - name: Build frontend
-              run: npm run build
-
-            - name: cargo fmt
-              run: cargo fmt --check
-
             - name: cargo clippy
               run: cargo clippy --locked --all-targets -- -D warnings
 
             - name: cargo test
               run: cargo test --locked
-
-            - name: Type check
-              run: npm run types:check
-
-            - name: Lint and format check
-              run: npm run check

@@ -7,7 +7,6 @@ WORKDIR /app
 COPY rust-toolchain.toml Cargo.toml Cargo.lock build.rs ./
 COPY src src
 COPY database database
-COPY resources resources
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     cargo build --release --locked \
