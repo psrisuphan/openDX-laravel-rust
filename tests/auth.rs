@@ -20,7 +20,9 @@ struct LoginPayload<'a> {
 }
 
 fn unique_suffix() -> String {
-    laravel::str::uuid7().simple().to_string()[..12].to_owned()
+    // The last 12 hex digits of a UUID v7 are random; the first 12 are only the millisecond timestamp.
+    let simple = laravel::str::uuid7().simple().to_string();
+    simple[simple.len() - 12..].to_owned()
 }
 
 async fn cleanup_user_by_username(username: &str) {
