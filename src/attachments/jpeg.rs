@@ -123,7 +123,8 @@ fn parse_sof_dimensions(segment: &[u8], payload: &[u8]) -> Result<(u16, u16), &'
         return Err(INVALID_JPEG_ERROR);
     }
     let precision = payload[0];
-    if precision != 8 && precision != 12 {
+    // Browsers only decode 8-bit samples; canvas exports are always 8-bit (FR-AT-03).
+    if precision != 8 {
         return Err(INVALID_JPEG_ERROR);
     }
     let height = u16::from_be_bytes([payload[1], payload[2]]);
@@ -207,11 +208,11 @@ fn is_standalone_marker(marker: u8) -> bool {
     marker == 0x01 || (0xD0..=0xD7).contains(&marker)
 }
 
+/// Huffman baseline (`SOF0`), extended sequential (`SOF1`) and progressive (`SOF2`) only: the
+/// frame types browsers render and canvas produces. Lossless, hierarchical and arithmetic-coded
+/// frames are rejected because a stored receipt would show as a broken image.
 fn is_sof_marker(marker: u8) -> bool {
-    matches!(
-        marker,
-        0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
-    )
+    matches!(marker, 0xC0..=0xC2)
 }
 
 fn should_keep_marker(marker: u8, payload: &[u8]) -> bool {
@@ -283,6 +284,37 @@ mod tests {
         let parsed = parse_and_strip(&jpeg).expect("valid baseline JPEG should pass");
         assert_eq!((parsed.width, parsed.height), (1600, 1200));
         assert_eq!(parsed.bytes, jpeg);
+    }
+
+    fn jpeg_with_frame(sof_marker: u8, precision: u8) -> Vec<u8> {
+        let mut jpeg = vec![0xFF, 0xD8];
+        let mut sof = sof_segment(sof_marker, 16, 16, 3);
+        sof[4] = precision;
+        jpeg.extend_from_slice(&sof);
+        jpeg.extend_from_slice(&sos_segment(3));
+        jpeg.extend_from_slice(&[0x12, 0x34]);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        jpeg
+    }
+
+    #[test]
+    fn accepts_only_8_bit_frames_that_browsers_render() {
+        for marker in [0xC0, 0xC1, 0xC2] {
+            assert!(
+                parse_and_strip(&jpeg_with_frame(marker, 8)).is_ok(),
+                "SOF {marker:#04x} should pass"
+            );
+        }
+        for marker in [0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF] {
+            assert_eq!(
+                parse_and_strip(&jpeg_with_frame(marker, 8)).unwrap_err(),
+                INVALID_JPEG_ERROR
+            );
+        }
+        assert_eq!(
+            parse_and_strip(&jpeg_with_frame(0xC1, 12)).unwrap_err(),
+            INVALID_JPEG_ERROR
+        );
     }
 
     #[test]
