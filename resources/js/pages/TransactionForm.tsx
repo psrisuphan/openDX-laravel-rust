@@ -6,6 +6,7 @@ import { AttachmentField } from '../components/AttachmentField';
 import { FieldError } from '../components/FormControls';
 import { TagsInput } from '../components/TagsInput';
 import { Workspace } from '../components/Workspace';
+import { todayLocalDate } from '../format';
 import { commitPendingTag, paymentMethodHint } from '../tags';
 import {
     buildTransactionFormState,
@@ -23,6 +24,7 @@ interface Props {
 
 export default function TransactionForm({ timezone, categories, defaults, transaction }: Props) {
     const isEditing = transaction !== null;
+    const todayDate = todayLocalDate(timezone);
     const selectable = selectableCategories(categories, transaction?.category_id ?? null);
     const noSelectableCategories = selectable.length === 0;
     const initial = buildTransactionFormState(transaction, selectable, timezone);
@@ -50,6 +52,11 @@ export default function TransactionForm({ timezone, categories, defaults, transa
     function handleTagsChange(nextTags: string[]) {
         form.setData('tags', nextTags);
         form.clearErrors('tags');
+    }
+
+    function handleSelectStatus(pending: boolean) {
+        form.setData('is_pending', pending);
+        form.clearErrors('due_date', 'spent_at');
     }
 
     function submit(event: FormEvent<HTMLFormElement>) {
@@ -159,19 +166,65 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                     </div>
                 </div>
 
-                <div>
-                    <label className="field-label">
-                        Spent at ({timezone})
-                        <input
-                            className="field-input"
-                            type="datetime-local"
-                            value={form.data.spent_at_local}
-                            onChange={(event) => form.setData('spent_at_local', event.target.value)}
-                            required
-                        />
-                    </label>
-                    <FieldError message={form.errors.spent_at} />
-                </div>
+                {!isEditing && (
+                    <fieldset className="space-y-2">
+                        <legend className="field-label">Payment status</legend>
+                        <div className="filter-tabs">
+                            <button
+                                type="button"
+                                className="filter-tab"
+                                aria-pressed={!form.data.is_pending}
+                                disabled={form.processing}
+                                onClick={() => handleSelectStatus(false)}
+                            >
+                                Paid
+                            </button>
+                            <button
+                                type="button"
+                                className="filter-tab"
+                                aria-pressed={form.data.is_pending}
+                                disabled={form.processing}
+                                onClick={() => handleSelectStatus(true)}
+                            >
+                                Pending (scheduled)
+                            </button>
+                        </div>
+                    </fieldset>
+                )}
+
+                {form.data.is_pending ? (
+                    <div>
+                        <label className="field-label">
+                            Due date ({timezone})
+                            <input
+                                className="field-input"
+                                type="date"
+                                min={todayDate}
+                                value={form.data.due_date}
+                                onChange={(event) => form.setData('due_date', event.target.value)}
+                                required
+                            />
+                        </label>
+                        <p className="muted-text mt-1">
+                            Becomes Paid automatically at 23:59:59 on the due date unless confirmed earlier.
+                        </p>
+                        <FieldError message={form.errors.due_date} />
+                    </div>
+                ) : (
+                    <div>
+                        <label className="field-label">
+                            Spent at ({timezone})
+                            <input
+                                className="field-input"
+                                type="datetime-local"
+                                value={form.data.spent_at_local}
+                                onChange={(event) => form.setData('spent_at_local', event.target.value)}
+                                required
+                            />
+                        </label>
+                        <FieldError message={form.errors.spent_at} />
+                    </div>
+                )}
 
                 <div>
                     <label className="field-label">

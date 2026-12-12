@@ -14,6 +14,7 @@ export interface SharedPageProps {
     };
     categories?: Category[] | null;
     defaults?: DefaultCategory[];
+    unreadNotificationsCount?: number | null;
 }
 
 export const USERNAME_RULE = '3–30 characters: lowercase letters (a–z), numbers (0–9), underscore (_), or dot (.).';
@@ -40,7 +41,7 @@ export function logoutAllDialogCopy(): AccountDialogCopy {
 export function deleteAccountDialogCopy(username: string): AccountDialogCopy {
     return {
         title: 'Delete account permanently?',
-        message: `Permanently delete "${username}" and all expenses, categories, and sessions? This skips Trash and cannot be undone.`,
+        message: `Permanently delete "${username}" and all expenses, categories, recurring rules, and sessions? This skips Trash and cannot be undone.`,
         confirmLabel: 'Delete account permanently',
     };
 }

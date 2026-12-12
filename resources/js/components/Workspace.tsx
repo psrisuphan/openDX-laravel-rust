@@ -2,11 +2,13 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import type { SharedPageProps } from '../auth';
 import { isCurrentNav, NAV_LINKS } from '../navigation';
+import { notificationsBadgeLabel } from '../notifications';
 
 export function Workspace({ title, children }: { title: string; children: ReactNode }) {
     const { url, props } = usePage();
     const shared = props as SharedPageProps;
     const user = shared.auth?.user ?? null;
+    const unreadBadge = notificationsBadgeLabel(shared.unreadNotificationsCount);
 
     function logOut() {
         router.post('/logout');
@@ -21,15 +23,20 @@ export function Workspace({ title, children }: { title: string; children: ReactN
                 </Link>
                 <div className="flex flex-wrap items-center gap-4">
                     <nav aria-label="Main navigation" className="app-nav">
-                        {NAV_LINKS.map(({ href, label }) => (
+                        {NAV_LINKS.map(({ href, label, prefetch, showUnreadBadge }) => (
                             <Link
                                 key={href}
                                 href={href}
-                                prefetch
+                                prefetch={prefetch}
                                 aria-current={isCurrentNav(url, href) ? 'page' : undefined}
                                 className="app-nav-link"
                             >
-                                {label}
+                                <span>{label}</span>
+                                {showUnreadBadge && unreadBadge && (
+                                    <span className="nav-badge" aria-label={`${unreadBadge} unread notifications`}>
+                                        {unreadBadge}
+                                    </span>
+                                )}
                             </Link>
                         ))}
                     </nav>
