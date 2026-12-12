@@ -153,6 +153,19 @@ export function transactionsCountLabel(count: number, isSearching: boolean): str
     return isSearching ? `${count} matching ${noun}` : `${count} ${noun}`;
 }
 
+export function transactionsSummaryHeading(isSearching: boolean, searchQuery: string, periodLabel: string): string {
+    return isSearching ? `Matching expenses across all dates for "${searchQuery}"` : `Paid total (${periodLabel})`;
+}
+
+export function transactionsSummarySubtext(count: number, isSearching: boolean): string {
+    const base = transactionsCountLabel(count, isSearching);
+    return isSearching ? `${base} · Daily headers show matching totals for each day` : base;
+}
+
+export function transactionsEmptyMessage(isSearching: boolean, searchQuery: string, periodLabel: string): string {
+    return isSearching ? `No expenses matched "${searchQuery}".` : `No paid expenses recorded in ${periodLabel}.`;
+}
+
 export function buildTransactionFormState(
     transaction: TransactionDetail | null,
     categories: Category[],

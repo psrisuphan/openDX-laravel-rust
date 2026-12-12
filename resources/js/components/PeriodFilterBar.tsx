@@ -41,7 +41,8 @@ export function PeriodFilterBar({ filters, error, busy = false, onSelect }: Peri
             return;
         }
         setCustomOpen(false);
-        onSelect({ period, date: filters.date });
+        // Omit `date` so switching period types anchors on today in the user's timezone.
+        onSelect({ period });
     }
 
     function stepTo(targetDate: string | null) {

@@ -1,6 +1,6 @@
 import type { DefaultCategory } from '../categories';
 import { formatThb } from '../format';
-import { computePieSlices, summaryCountLabel, type CategoryBreakdownItem } from '../reports';
+import { computePieSlices, pieChartAriaLabel, summaryCountLabel, type CategoryBreakdownItem } from '../reports';
 
 interface CategoryPieChartProps {
     items: CategoryBreakdownItem[];
@@ -18,16 +18,11 @@ export function CategoryPieChart({ items, defaults }: CategoryPieChartProps) {
         );
     }
 
-    const summaryAria = slices.map((slice) => `${slice.label}: ${slice.percentageLabel}`).join(', ');
+    const ariaLabel = pieChartAriaLabel(slices);
 
     return (
         <figure className="card pie-layout">
-            <svg
-                viewBox="0 0 200 200"
-                className="pie-svg"
-                role="img"
-                aria-label={`Spending by category: ${summaryAria}`}
-            >
+            <svg viewBox="0 0 200 200" className="pie-svg" role="img" aria-label={ariaLabel}>
                 {slices.map((slice) =>
                     slice.isFullCircle ? (
                         <circle key={slice.categoryId} cx={100} cy={100} r={90} fill={slice.colorHex} />

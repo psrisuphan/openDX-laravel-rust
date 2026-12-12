@@ -216,3 +216,8 @@ export function computePieSlices(items: CategoryBreakdownItem[], defaults: Defau
 export function summaryCountLabel(count: number): string {
     return count === 1 ? '1 expense' : `${count} expenses`;
 }
+
+export function pieChartAriaLabel(slices: PieSlice[]): string {
+    const details = slices.map((slice) => `${slice.label}: ${slice.percentageLabel}`).join(', ');
+    return `Spending by category: ${details}`;
+}

@@ -1,5 +1,5 @@
 import { InfiniteScroll, Link, router } from '@inertiajs/react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { DefaultCategory } from '../categories';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { FieldError } from '../components/FormControls';
@@ -21,7 +21,9 @@ import {
     searchValidationHint,
     shouldAutoReloadSearch,
     TRANSACTIONS_RELOAD_PROPS,
-    transactionsCountLabel,
+    transactionsEmptyMessage,
+    transactionsSummaryHeading,
+    transactionsSummarySubtext,
     type CursorPaginator,
     type TransactionListItem,
 } from '../transactions';
@@ -51,9 +53,12 @@ export default function Transactions({
 }: Props) {
     const [queryText, setQueryText] = useState(searchQuery);
     const [reloading, setReloading] = useState(false);
+    const debounceTimerRef = useRef<number | null>(null);
+    const lastRequestedSearchRef = useRef(searchQuery);
 
     useEffect(() => {
         setQueryText(searchQuery);
+        lastRequestedSearchRef.current = searchQuery;
     }, [searchQuery]);
 
     const dayGroups = groupTransactionsByDay(transactions.data);
@@ -61,7 +66,16 @@ export default function Transactions({
     const displayedSearchError = localSearchHint ?? searchError ?? undefined;
     const activePeriodLabel = formatPeriodRangeLabel(filters);
 
+    function cancelPendingSearch() {
+        if (debounceTimerRef.current !== null) {
+            window.clearTimeout(debounceTimerRef.current);
+            debounceTimerRef.current = null;
+        }
+    }
+
     function reloadList(period: PeriodQueryParams, search: string) {
+        cancelPendingSearch();
+        lastRequestedSearchRef.current = search.trim();
         setReloading(true);
         router.reload({
             data: buildTransactionsReloadParams(period, search),
@@ -73,13 +87,17 @@ export default function Transactions({
     }
 
     useEffect(() => {
-        if (!shouldAutoReloadSearch(queryText, searchQuery, isSearching)) {
+        if (
+            queryText.trim() === lastRequestedSearchRef.current ||
+            !shouldAutoReloadSearch(queryText, searchQuery, isSearching)
+        ) {
             return;
         }
-        const timer = window.setTimeout(() => {
+        debounceTimerRef.current = window.setTimeout(() => {
+            debounceTimerRef.current = null;
             reloadList(periodSelectionFromFilters(filters), queryText);
         }, 300);
-        return () => window.clearTimeout(timer);
+        return () => cancelPendingSearch();
     }, [queryText, searchQuery, isSearching, filters]);
 
     function handlePeriodSelect(period: PeriodQueryParams) {
@@ -143,14 +161,9 @@ export default function Transactions({
             <div className="summary-strip mb-6" aria-busy={reloading}>
                 <div>
                     <p className="text-sm font-medium">
-                        {isSearching
-                            ? `Matching expenses across all dates for "${searchQuery}"`
-                            : `Paid total (${activePeriodLabel})`}
+                        {transactionsSummaryHeading(isSearching, searchQuery, activePeriodLabel)}
                     </p>
-                    <p className="muted-text">
-                        {transactionsCountLabel(totals.paid_count, isSearching)}
-                        {isSearching ? ' · Daily headers show matching totals for each day' : ''}
-                    </p>
+                    <p className="muted-text">{transactionsSummarySubtext(totals.paid_count, isSearching)}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                     <p className="text-2xl font-semibold tabular-nums">{formatThb(totals.paid_total)}</p>
@@ -165,9 +178,7 @@ export default function Transactions({
             {dayGroups.length === 0 ? (
                 <div className="card">
                     <p className="muted-text">
-                        {isSearching
-                            ? `No expenses matched "${searchQuery}".`
-                            : `No paid expenses recorded in ${activePeriodLabel}.`}
+                        {transactionsEmptyMessage(isSearching, searchQuery, activePeriodLabel)}
                     </p>
                 </div>
             ) : (
