@@ -85,12 +85,14 @@ pub fn validate_password(password: &str) -> Result<(), &'static str> {
         return Err("Password must be 8 to 128 characters.");
     }
 
-    let has_lower = password.chars().any(|c| c.is_ascii_lowercase());
-    let has_upper = password.chars().any(|c| c.is_ascii_uppercase());
-    let has_digit = password.chars().any(|c| c.is_ascii_digit());
-    let has_special = password
-        .chars()
-        .any(|c| !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control());
+    // Mirror ASP.NET Core Identity's `PasswordValidator` (Unicode-aware `char.IsLower` / `IsUpper` /
+    // `IsDigit`, and "non-alphanumeric" = `!char.IsLetterOrDigit`, which includes spaces) so a password
+    // accepted by one edition is accepted by the other. Residual difference: Rust's alphanumeric also
+    // covers combining marks (e.g. Thai vowel signs) that .NET would count as non-alphanumeric.
+    let has_lower = password.chars().any(char::is_lowercase);
+    let has_upper = password.chars().any(char::is_uppercase);
+    let has_digit = password.chars().any(char::is_numeric);
+    let has_special = password.chars().any(|c| !c.is_alphanumeric());
 
     if !(has_lower && has_upper && has_digit && has_special) {
         return Err("Password must include lowercase, uppercase, a number, and a special character.");
@@ -168,6 +170,11 @@ mod tests {
         assert!(validate_password("ABCDEF1!").is_err()); // no lower
         assert!(validate_password("Abcdefg!").is_err()); // no digit
         assert!(validate_password("Abcdefg1").is_err()); // no special
-        assert!(validate_password("Abcdef1 ").is_err()); // whitespace is not special
+
+        // Unicode-aware classes, matching .NET Identity
+        assert!(validate_password("Écolé2026!").is_ok()); // non-ASCII uppercase É
+        assert!(validate_password("ÀÉÎÕÜ12#").is_err()); // no lowercase anywhere
+        assert!(validate_password("Abcdef1 ").is_ok()); // a space is non-alphanumeric in .NET
+        assert!(validate_password("Abcdefg๑!").is_ok()); // Thai digit ๑ is a Unicode digit
     }
 }

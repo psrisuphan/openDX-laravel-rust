@@ -17,7 +17,7 @@ export const USERNAME_RULE = '3–30 characters: lowercase letters (a–z), numb
 export const EMAIL_RULE = 'Valid email address, up to 254 characters.';
 
 export const PASSWORD_RULE =
-    '8–128 characters with at least one lowercase letter, uppercase letter, number, and special character.';
+    '8–128 characters with at least one lowercase letter, uppercase letter, number, and symbol (any character that is not a letter or number, including a space).';
 
 export interface AccountDialogCopy {
     title: string;
