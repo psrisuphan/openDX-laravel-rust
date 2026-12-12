@@ -136,6 +136,20 @@ export function shouldAutoReloadSearch(raw: string, currentServerQuery: string, 
     return length >= MIN_SEARCH_CHARS && length <= MAX_SEARCH_CHARS;
 }
 
+/** The Clear button shows while there is text in the box or a search is applied. */
+export function canClearSearch(queryText: string, isSearching: boolean): boolean {
+    return queryText.length > 0 || isSearching;
+}
+
+/** Clearing reloads only when the server still holds a search term or a search error to drop. */
+export function shouldReloadOnClear(isSearching: boolean, searchQuery: string, searchError: string | null): boolean {
+    return isSearching || searchQuery.length > 0 || searchError !== null;
+}
+
+export function dayTotalLabel(isSearching: boolean): string {
+    return isSearching ? 'Matching day total' : 'Day total';
+}
+
 export function buildTransactionsReloadParams(
     period: PeriodQueryParams,
     rawSearch: string,

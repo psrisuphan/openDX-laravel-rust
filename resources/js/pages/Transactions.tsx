@@ -16,10 +16,13 @@ import {
 } from '../reports';
 import {
     buildTransactionsReloadParams,
+    canClearSearch,
+    dayTotalLabel,
     groupTransactionsByDay,
     MAX_SEARCH_CHARS,
     searchValidationHint,
     shouldAutoReloadSearch,
+    shouldReloadOnClear,
     TRANSACTIONS_RELOAD_PROPS,
     transactionsEmptyMessage,
     transactionsSummaryHeading,
@@ -115,7 +118,7 @@ export default function Transactions({
 
     function handleClearSearch() {
         setQueryText('');
-        if (isSearching || searchQuery.length > 0 || searchError) {
+        if (shouldReloadOnClear(isSearching, searchQuery, searchError)) {
             reloadList(periodSelectionFromFilters(filters), '');
         }
     }
@@ -146,7 +149,7 @@ export default function Transactions({
                         <button type="submit" className="btn-primary" disabled={reloading || localSearchHint !== null}>
                             Search
                         </button>
-                        {(queryText.length > 0 || isSearching) && (
+                        {canClearSearch(queryText, isSearching) && (
                             <button type="button" className="btn" disabled={reloading} onClick={handleClearSearch}>
                                 Clear
                             </button>
@@ -194,7 +197,7 @@ export default function Transactions({
                                     <h2 className="section-title mb-0">{formatDateHeading(group.localDate)}</h2>
                                     <span
                                         className="text-base font-semibold tabular-nums"
-                                        aria-label={isSearching ? 'Matching day total' : 'Day total'}
+                                        aria-label={dayTotalLabel(isSearching)}
                                     >
                                         {formatThb(group.total)}
                                     </span>
