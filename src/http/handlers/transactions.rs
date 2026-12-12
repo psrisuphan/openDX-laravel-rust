@@ -5,7 +5,7 @@ use laravel::str::Uuid;
 
 use crate::auth::model::User;
 use crate::reports::period::PeriodQueryInput;
-use crate::transactions::{repository, service};
+use crate::transactions::service;
 
 #[laravel::query]
 pub struct TransactionsQuery {
@@ -79,7 +79,7 @@ pub async fn index(user: Authenticated<User>, Query(query): Query<TransactionsQu
 }
 
 pub async fn create(user: Authenticated<User>) -> laravel::Result<Page> {
-    let timezone = repository::user_timezone(user.id).await?;
+    let timezone = service::user_timezone(user.id).await?;
     Ok(inertia::render(
         "TransactionForm",
         props! {
@@ -106,7 +106,7 @@ pub async fn store(
 }
 
 pub async fn show(user: Authenticated<User>, Params(id): Params<Uuid>) -> laravel::Result<Page> {
-    let timezone = repository::user_timezone(user.id).await?;
+    let timezone = service::user_timezone(user.id).await?;
     let transaction = service::find_active(user.id, id).await?;
     Ok(inertia::render(
         "TransactionDetail",
@@ -118,7 +118,7 @@ pub async fn show(user: Authenticated<User>, Params(id): Params<Uuid>) -> larave
 }
 
 pub async fn edit(user: Authenticated<User>, Params(id): Params<Uuid>) -> laravel::Result<Page> {
-    let timezone = repository::user_timezone(user.id).await?;
+    let timezone = service::user_timezone(user.id).await?;
     let transaction = service::find_active(user.id, id).await?;
     Ok(inertia::render(
         "TransactionForm",

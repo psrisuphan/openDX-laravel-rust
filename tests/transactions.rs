@@ -219,3 +219,46 @@ async fn impossible_spent_at_values_are_validation_errors(app: Application) {
 
     cleanup_user(user.id).await;
 }
+
+#[laravel::test]
+async fn every_date_page_falls_back_when_the_stored_timezone_is_unknown(app: Application) {
+    let user = create_test_user("txbadtz").await;
+    let category_id = first_active_category(user.id).await;
+    // `users.timezone` is shared with the ASP.NET Core edition and has no validity constraint.
+    db::query!("UPDATE users SET timezone = 'SE Asia Standard Time' WHERE id = {user.id}")
+        .update()
+        .await
+        .unwrap();
+
+    let active_id = laravel::str::uuid7();
+    let trashed_id = laravel::str::uuid7();
+    db::query!(
+        "INSERT INTO transactions (id, user_id, category_id, title, amount, spent_at, created_at, updated_at)
+        VALUES ({active_id}, {user.id}, {category_id}, 'Lunch', 120.00, now(), now(), now())"
+    )
+    .insert()
+    .await
+    .unwrap();
+    db::query!(
+        "INSERT INTO transactions (id, user_id, category_id, title, amount, spent_at, deleted_at, created_at, updated_at)
+        VALUES ({trashed_id}, {user.id}, {category_id}, 'Old', 10.00, now(), now(), now(), now())"
+    )
+    .insert()
+    .await
+    .unwrap();
+
+    for path in [
+        "/transactions".to_owned(),
+        "/summary".to_owned(),
+        "/transactions/create".to_owned(),
+        format!("/transactions/{active_id}"),
+        format!("/transactions/{active_id}/edit"),
+        "/trash".to_owned(),
+    ] {
+        let response = app.get(&path).acting_as(&user).await;
+        response.assert_ok();
+        response.assert_inertia().equals("timezone", "Asia/Bangkok");
+    }
+
+    cleanup_user(user.id).await;
+}
