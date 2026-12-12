@@ -1,3 +1,5 @@
+use laravel::time::{Timestamp, civil::Date, tz::TimeZone};
+
 /// Returns true when `value` is an ISO-8601 timestamp with an explicit UTC or offset suffix that
 /// PostgreSQL can cast to `timestamptz`, e.g. `2026-12-09T14:30:00Z` or `2026-12-09T21:30:00+07:00`.
 ///
@@ -87,9 +89,58 @@ fn is_leap_year(year: u32) -> bool {
     (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
 }
 
+/// Parses a strict `YYYY-MM-DD` calendar date (years 0001..=9999).
+pub fn parse_calendar_date(raw: &str) -> Option<Date> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 10 || !bytes.is_ascii() || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year = digits(&trimmed[0..4])?;
+    if year == 0 {
+        return None;
+    }
+    trimmed.parse::<Date>().ok()
+}
+
+/// Returns today's calendar date in the given IANA timezone according to the application clock.
+pub fn today_in_timezone(tz: &TimeZone) -> Date {
+    laravel::now().with_time_zone(tz.clone()).date()
+}
+
+/// Converts a local calendar date into `23:59:59` in `tz` as a UTC `Timestamp` (BR-14).
+pub fn local_end_of_day_utc(date: Date, tz: &TimeZone) -> laravel::Result<Timestamp> {
+    let zoned = tz.to_ambiguous_zoned_datetime(date.at(23, 59, 59, 0)).compatible()?;
+    Ok(zoned.timestamp())
+}
+
+/// Returns true when two ISO-8601 timestamps represent the exact same UTC instant.
+pub fn same_instant(a: &str, b: &str) -> bool {
+    match (a.trim().parse::<Timestamp>(), b.trim().parse::<Timestamp>()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_valid;
+    use super::*;
+
+    #[test]
+    fn parses_calendar_dates_and_computes_local_end_of_day() {
+        assert_eq!(parse_calendar_date("2026-12-15"), Some(Date::constant(2026, 12, 15)));
+        assert_eq!(parse_calendar_date("2028-02-29"), Some(Date::constant(2028, 2, 29)));
+        assert_eq!(parse_calendar_date("2026-02-29"), None);
+        assert_eq!(parse_calendar_date("2026-1-5"), None);
+        assert_eq!(parse_calendar_date("0000-01-01"), None);
+
+        let bkk = TimeZone::get("Asia/Bangkok").unwrap();
+        let due = local_end_of_day_utc(Date::constant(2026, 12, 15), &bkk).unwrap();
+        assert_eq!(due.to_string(), "2026-12-15T16:59:59Z");
+
+        assert!(same_instant("2026-12-15T16:59:59Z", "2026-12-15T23:59:59+07:00"));
+        assert!(!same_instant("2026-12-15T16:59:59Z", "2026-12-15T17:00:00Z"));
+    }
 
     #[test]
     fn accepts_valid_timestamps() {

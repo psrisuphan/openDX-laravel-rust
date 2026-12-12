@@ -21,6 +21,8 @@ import {
     dayTotalLabel,
     effectiveSearchForTagAction,
     groupTransactionsByDay,
+    pendingSectionHeading,
+    pendingToggleLabel,
     searchValidationHint,
     shouldAutoReloadSearch,
     shouldReloadOnClear,
@@ -29,6 +31,7 @@ import {
     transactionsSummaryHeading,
     transactionsSummarySubtext,
     type CursorPaginator,
+    type PendingTransactionItem,
     type TransactionListItem,
 } from '../transactions';
 
@@ -36,6 +39,7 @@ interface Props {
     timezone: string;
     filters: PeriodFilters;
     totals: PeriodTotals;
+    pendingTransactions: PendingTransactionItem[];
     transactions: CursorPaginator<TransactionListItem>;
     defaults: DefaultCategory[];
     searchQuery: string;
@@ -50,6 +54,7 @@ export default function Transactions({
     timezone,
     filters,
     totals,
+    pendingTransactions,
     transactions,
     defaults,
     searchQuery,
@@ -61,6 +66,8 @@ export default function Transactions({
 }: Props) {
     const [queryText, setQueryText] = useState(searchQuery);
     const [reloading, setReloading] = useState(false);
+    const [showPending, setShowPending] = useState(true);
+    const [confirmingId, setConfirmingId] = useState<string | null>(null);
     const debounceTimerRef = useRef<number | null>(null);
     const lastRequestedSearchRef = useRef(searchQuery);
 
@@ -139,6 +146,18 @@ export default function Transactions({
         reloadList(periodSelectionFromFilters(filters), activeQuery, null);
     }
 
+    function handleQuickConfirm(id: string) {
+        setConfirmingId(id);
+        router.post(
+            `/transactions/${id}/confirm`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setConfirmingId(null),
+            },
+        );
+    }
+
     return (
         <Workspace title="Transactions">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -207,6 +226,84 @@ export default function Transactions({
                 </div>
             </div>
 
+            {pendingTransactions.length > 0 && (
+                <section aria-label="Pending expenses" className="pending-card mb-6 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="section-title mb-0">{pendingSectionHeading(isSearching, activeTag)}</h2>
+                            <p className="muted-text tabular-nums">Pending total: {formatThb(totals.pending_total)}</p>
+                        </div>
+                        <button
+                            type="button"
+                            className="btn"
+                            aria-expanded={showPending}
+                            onClick={() => setShowPending((current) => !current)}
+                        >
+                            {pendingToggleLabel(showPending, pendingTransactions.length)}
+                        </button>
+                    </div>
+
+                    {showPending && (
+                        <ul>
+                            {pendingTransactions.map((item) => (
+                                <li key={item.id} className="list-row space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <Link
+                                            href={`/transactions/${item.id}`}
+                                            className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-4 py-1"
+                                        >
+                                            <div className="min-w-0 space-y-1">
+                                                <p className="truncate font-medium">{item.title}</p>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="badge-pending">Due {item.due_local_date}</span>
+                                                    <CategoryBadge item={item} defaults={defaults} />
+                                                    {item.recurring_rule_id && <span className="badge">Recurring</span>}
+                                                    {item.payment_method && (
+                                                        <span className="badge">{item.payment_method}</span>
+                                                    )}
+                                                    {item.has_attachment && <span className="badge">Receipt</span>}
+                                                </div>
+                                            </div>
+                                            <span className="shrink-0 font-semibold tabular-nums">
+                                                {formatThb(item.amount)}
+                                            </span>
+                                        </Link>
+                                        <button
+                                            type="button"
+                                            className="btn"
+                                            disabled={reloading || confirmingId === item.id}
+                                            onClick={() => handleQuickConfirm(item.id)}
+                                        >
+                                            Confirm paid
+                                        </button>
+                                    </div>
+                                    {item.tags.length > 0 && (
+                                        <ul className="flex flex-wrap gap-2" aria-label="Pending transaction tags">
+                                            {item.tags.map((tag) => {
+                                                const chip = tagChipState(tag, activeTag);
+                                                return (
+                                                    <li key={tag}>
+                                                        <button
+                                                            type="button"
+                                                            className={chip.className}
+                                                            aria-pressed={chip.isSelected}
+                                                            disabled={reloading}
+                                                            onClick={() => handleTagClick(tag)}
+                                                        >
+                                                            #{tag}
+                                                        </button>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+            )}
+
             {dayGroups.length === 0 ? (
                 <div className="card">
                     <p className="muted-text">
@@ -243,12 +340,18 @@ export default function Transactions({
                                                     <p className="truncate font-medium">{item.title}</p>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <CategoryBadge item={item} defaults={defaults} />
+                                                        {item.is_auto_paid && (
+                                                            <span className="badge-auto">Auto-paid</span>
+                                                        )}
+                                                        {item.recurring_rule_id && (
+                                                            <span className="badge">Recurring</span>
+                                                        )}
                                                         {item.payment_method && (
                                                             <span className="badge">{item.payment_method}</span>
                                                         )}
                                                         {item.has_attachment && <span className="badge">Receipt</span>}
                                                         <span className="muted-text">
-                                                            {formatTimeOnly(item.spent_at, timezone)}
+                                                            {formatTimeOnly(item.effective_at, timezone)}
                                                         </span>
                                                     </div>
                                                 </div>

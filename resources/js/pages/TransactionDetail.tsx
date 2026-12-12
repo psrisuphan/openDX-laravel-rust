@@ -5,7 +5,14 @@ import type { DefaultCategory } from '../categories';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { Workspace } from '../components/Workspace';
 import { formatDateTime, formatThb } from '../format';
-import { tagFilterHref, type TransactionDetail as TransactionDetailModel } from '../transactions';
+import {
+    tagFilterHref,
+    transactionEditButtonClass,
+    transactionPrimaryTimeLabel,
+    transactionStatusBadgeClass,
+    transactionStatusLabel,
+    type TransactionDetail as TransactionDetailModel,
+} from '../transactions';
 
 interface Props {
     timezone: string;
@@ -15,14 +22,41 @@ interface Props {
 
 export default function TransactionDetail({ timezone, transaction, defaults }: Props) {
     const [deleting, setDeleting] = useState(false);
+    const [updatingStatus, setUpdatingStatus] = useState(false);
     const [imageError, setImageError] = useState(false);
     const [reloadingImage, setReloadingImage] = useState(false);
 
     const attachment = transaction.attachment;
+    const statusLabel = transactionStatusLabel(transaction);
+    const primaryTimeLabel = transactionPrimaryTimeLabel(transaction);
 
     useEffect(() => {
         setImageError(false);
     }, [attachment?.url]);
+
+    function confirmPayment() {
+        setUpdatingStatus(true);
+        router.post(
+            `/transactions/${transaction.id}/confirm`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setUpdatingStatus(false),
+            },
+        );
+    }
+
+    function unconfirmPayment() {
+        setUpdatingStatus(true);
+        router.post(
+            `/transactions/${transaction.id}/unconfirm`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setUpdatingStatus(false),
+            },
+        );
+    }
 
     function moveToTrash() {
         setDeleting(true);
@@ -44,14 +78,24 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
             <div className="card space-y-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-4">
                     <p className="text-3xl font-semibold tabular-nums">{formatThb(transaction.amount)}</p>
-                    <CategoryBadge item={transaction} defaults={defaults} />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className={transactionStatusBadgeClass(transaction.is_pending)}>{statusLabel}</span>
+                        {transaction.recurring_rule_id && <span className="badge">Recurring</span>}
+                        <CategoryBadge item={transaction} defaults={defaults} />
+                    </div>
                 </div>
 
                 <dl className="grid gap-3 border-t border-slate-300 pt-4 text-sm sm:grid-cols-2 dark:border-slate-700">
                     <div>
-                        <dt className="muted-text">Spent at</dt>
-                        <dd className="font-medium">{formatDateTime(transaction.spent_at, timezone)}</dd>
+                        <dt className="muted-text">{primaryTimeLabel}</dt>
+                        <dd className="font-medium">{formatDateTime(transaction.effective_at, timezone)}</dd>
                     </div>
+                    {!transaction.is_pending && transaction.due_at && (
+                        <div>
+                            <dt className="muted-text">Original due at</dt>
+                            <dd className="font-medium">{formatDateTime(transaction.due_at, timezone)}</dd>
+                        </div>
+                    )}
                     <div>
                         <dt className="muted-text">Last updated</dt>
                         <dd className="font-medium">{formatDateTime(transaction.updated_at, timezone)}</dd>
@@ -73,7 +117,7 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
                                 {transaction.tags.map((tag) => (
                                     <Link
                                         key={tag}
-                                        href={tagFilterHref(tag, transaction.spent_at, timezone)}
+                                        href={tagFilterHref(tag, transaction.effective_at, timezone)}
                                         className="tag-chip"
                                     >
                                         #{tag}
@@ -132,10 +176,38 @@ export default function TransactionDetail({ timezone, transaction, defaults }: P
                 )}
 
                 <div className="flex flex-wrap items-center gap-3 border-t border-slate-300 pt-4 dark:border-slate-700">
-                    <Link href={`/transactions/${transaction.id}/edit`} className="btn-primary">
+                    {transaction.can_confirm_payment && (
+                        <button
+                            type="button"
+                            className="btn-primary"
+                            disabled={updatingStatus || deleting}
+                            onClick={confirmPayment}
+                        >
+                            Confirm payment
+                        </button>
+                    )}
+                    {transaction.can_unconfirm_payment && (
+                        <button
+                            type="button"
+                            className="btn"
+                            disabled={updatingStatus || deleting}
+                            onClick={unconfirmPayment}
+                        >
+                            Revert to pending
+                        </button>
+                    )}
+                    <Link
+                        href={`/transactions/${transaction.id}/edit`}
+                        className={transactionEditButtonClass(transaction.can_confirm_payment)}
+                    >
                         Edit
                     </Link>
-                    <button type="button" className="btn-danger" disabled={deleting} onClick={moveToTrash}>
+                    <button
+                        type="button"
+                        className="btn-danger"
+                        disabled={deleting || updatingStatus}
+                        onClick={moveToTrash}
+                    >
                         Move to Trash
                     </button>
                     <Link href="/transactions" className="btn">

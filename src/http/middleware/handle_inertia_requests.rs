@@ -3,6 +3,7 @@ use laravel::prelude::*;
 
 use crate::auth::model::{AuthUserProp, User};
 use crate::categories::{catalog, repository as category_repository};
+use crate::notifications::repository as notification_repository;
 
 pub const REFRESH_CATEGORIES_KEY: &str = "_refresh_categories";
 
@@ -29,6 +30,12 @@ impl inertia::Middleware for HandleInertiaRequests {
                 inertia::once(move || async move { category_repository::list(user_id).await })
                     .once_as(format!("categories:{user_id}"))
                     .fresh_if(refresh_categories)
+            } else {
+                inertia::null()
+            },
+            // Computed per rendered page (after handlers run) because auto-pay is time-based (BR-12, FR-NT-01).
+            unreadNotificationsCount => if let Some(user_id) = user_id {
+                inertia::lazy(move || async move { notification_repository::unread_count(user_id).await })
             } else {
                 inertia::null()
             },

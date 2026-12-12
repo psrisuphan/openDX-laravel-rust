@@ -88,6 +88,10 @@ export function isoToLocalDate(isoUtc: string, timezone: string): string {
     return localDateTime ? localDateTime.slice(0, 10) : '';
 }
 
+export function todayLocalDate(timezone: string): string {
+    return isoToLocalDate(new Date().toISOString(), timezone);
+}
+
 export function nowDateTimeLocal(timezone: string): string {
     return isoToDateTimeLocal(new Date().toISOString(), timezone);
 }

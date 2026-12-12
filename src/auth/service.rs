@@ -2,7 +2,7 @@ use laravel::db;
 use laravel::str::Uuid;
 use laravel::validation::{InvalidInput, invalid};
 
-use crate::{attachments, categories, transactions};
+use crate::{attachments, categories, recurring, transactions};
 
 use super::{model::User, password, repository, validation};
 
@@ -112,8 +112,12 @@ pub async fn authenticate(raw_username: &str, raw_password: &str) -> laravel::Re
 
     repository::reset_failed_logins(user.id).await?;
 
-    // Lazy processing on login (BR-06): purge expired 7-day trash (including attachments) and stale refresh tokens.
-    // Non-fatal so a cleanup failure never blocks login, but logged so it is visible (no user data beyond the id).
+    // Lazy processing on login (BR-06): generate recurring occurrences, purge expired 7-day trash
+    // (including attachments), and purge stale refresh tokens. Non-fatal so cleanup/generation
+    // failures never block login, logged without sensitive user data.
+    if let Err(error) = recurring::service::generate_due_occurrences(user.id).await {
+        tracing::warn!(user_id = %user.id, %error, "lazy recurring generation on login failed");
+    }
     if let Err(error) = transactions::service::purge_expired_trash(user.id).await {
         tracing::warn!(user_id = %user.id, %error, "lazy trash purge on login failed");
     }

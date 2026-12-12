@@ -65,31 +65,49 @@ pub async fn period_totals(
     })
 }
 
-/// Matching Paid total & count across all dates for search mode (FR-RP-05, FR-RP-08, FR-RP-09).
+/// Matching Paid and Pending totals across all dates for search mode (FR-RP-05, FR-RP-08, FR-RP-09, FR-TX-11).
 pub async fn search_paid_totals(user_id: Uuid, term: &str, active_tag: Option<&str>) -> laravel::Result<PeriodTotals> {
-    let select: [Selection; 2] = [
-        db::raw!("COALESCE(SUM(t.amount), 0.00)::text").alias("total"),
-        db::raw!("COUNT(*)").alias("count"),
-    ];
+    let agg_select = || -> [Selection; 2] {
+        [
+            db::raw!("COALESCE(SUM(t.amount), 0.00)::text").alias("total"),
+            db::raw!("COUNT(*)").alias("count"),
+        ]
+    };
 
-    let mut query = db::table("transactions as t")
-        .select(select)
+    let mut paid_query = db::table("transactions as t")
+        .select(agg_select())
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
         .filter(paid_condition())
         .filter(search_condition(term));
 
+    let mut pending_query = db::table("transactions as t")
+        .select(agg_select())
+        .filter(col("t.user_id").eq(user_id))
+        .filter(col("t.deleted_at").is_null())
+        .filter(pending_condition())
+        .filter(search_condition(term));
+
     if let Some(tag) = active_tag {
-        query = query.filter(tag_condition(tag));
+        paid_query = paid_query.filter(tag_condition(tag));
+        pending_query = pending_query.filter(tag_condition(tag));
     }
 
-    let paid = query.first::<AmountAggregate>().await?.unwrap_or_else(empty_aggregate);
+    // Run sequentially to keep connection pool usage bounded (design-notes §5).
+    let paid = paid_query
+        .first::<AmountAggregate>()
+        .await?
+        .unwrap_or_else(empty_aggregate);
+    let pending = pending_query
+        .first::<AmountAggregate>()
+        .await?
+        .unwrap_or_else(empty_aggregate);
 
     Ok(PeriodTotals {
         paid_total: paid.total,
         paid_count: paid.count,
-        pending_total: "0.00".to_owned(),
-        pending_count: 0,
+        pending_total: pending.total,
+        pending_count: pending.count,
     })
 }
 

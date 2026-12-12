@@ -3,6 +3,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
 use crate::auth::model::User;
+use crate::recurring;
 use crate::reports::{period::PeriodQueryInput, service};
 
 #[laravel::query]
@@ -15,6 +16,7 @@ pub struct SummaryQuery {
 
 /// SCR-04 Summary page: sends Paid & Pending totals immediately and loads pie breakdown via `inertia::defer`.
 pub async fn show(user: Authenticated<User>, Query(query): Query<SummaryQuery>) -> laravel::Result<Page> {
+    recurring::service::generate_due_occurrences(user.id).await?;
     let ctx = service::load_summary(
         user.id,
         PeriodQueryInput {

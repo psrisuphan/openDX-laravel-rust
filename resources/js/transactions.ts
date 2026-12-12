@@ -1,6 +1,6 @@
 import type { TransactionAttachment } from './attachments';
 import { categoryLabel, type Category, type DefaultCategory } from './categories';
-import { dateTimeLocalToIso, isoToDateTimeLocal, isoToLocalDate, nowDateTimeLocal } from './format';
+import { dateTimeLocalToIso, isoToDateTimeLocal, isoToLocalDate, nowDateTimeLocal, todayLocalDate } from './format';
 import { buildPeriodQueryParams, type PeriodQueryParams } from './reports';
 import { unicodeCharCount } from './tags';
 
@@ -9,6 +9,7 @@ export const MAX_SEARCH_CHARS = 100;
 
 export const TRANSACTIONS_RELOAD_PROPS = [
     'transactions',
+    'pendingTransactions',
     'totals',
     'filters',
     'searchQuery',
@@ -45,10 +46,26 @@ export interface TransactionListItem extends TransactionCategoryRef {
     note: string | null;
     payment_method: string | null;
     tags: string[];
-    spent_at: string;
+    spent_at: string | null;
+    due_at: string | null;
     effective_at: string;
     local_date: string;
     day_total: string;
+    is_auto_paid: boolean;
+    recurring_rule_id: string | null;
+    has_attachment: boolean;
+}
+
+export interface PendingTransactionItem extends TransactionCategoryRef {
+    id: string;
+    title: string;
+    amount: string;
+    note: string | null;
+    payment_method: string | null;
+    tags: string[];
+    due_at: string;
+    due_local_date: string;
+    recurring_rule_id: string | null;
     has_attachment: boolean;
 }
 
@@ -59,8 +76,15 @@ export interface TransactionDetail extends TransactionCategoryRef {
     note: string | null;
     payment_method: string | null;
     tags: string[];
-    spent_at: string;
+    spent_at: string | null;
+    due_at: string | null;
     effective_at: string;
+    is_pending: boolean;
+    is_auto_paid: boolean;
+    can_confirm_payment: boolean;
+    can_unconfirm_payment: boolean;
+    recurring_rule_id: string | null;
+    occurrence_date: string | null;
     created_at: string;
     updated_at: string;
     version: string;
@@ -88,7 +112,9 @@ export interface TransactionFormState {
     title: string;
     amount: string;
     category_id: string;
+    is_pending: boolean;
     spent_at_local: string;
+    due_date: string;
     note: string;
     payment_method: string;
     tags: string[];
@@ -253,18 +279,67 @@ export function transactionsEmptyMessage(
     return `No paid expenses recorded in ${periodLabel}.`;
 }
 
+export function pendingSectionHeading(isSearching: boolean, activeTag: string | null): string {
+    if (isSearching && activeTag) {
+        return `Pending (matching search · #${activeTag})`;
+    }
+    if (isSearching) {
+        return 'Pending (matching search across all dates)';
+    }
+    if (activeTag) {
+        return `Pending (#${activeTag})`;
+    }
+    return 'Pending';
+}
+
+export function pendingToggleLabel(visible: boolean, count: number): string {
+    return visible ? `Hide pending (${count})` : `Show pending (${count})`;
+}
+
+export function transactionStatusLabel(detail: Pick<TransactionDetail, 'is_pending' | 'is_auto_paid'>): string {
+    if (detail.is_pending) {
+        return 'Pending';
+    }
+    if (detail.is_auto_paid) {
+        return 'Paid (auto)';
+    }
+    return 'Paid';
+}
+
+export function transactionStatusBadgeClass(isPending: boolean): string {
+    return isPending ? 'badge-pending' : 'badge-auto';
+}
+
+export function transactionEditButtonClass(canConfirmPayment: boolean): string {
+    return canConfirmPayment ? 'btn' : 'btn-primary';
+}
+
+export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_pending' | 'is_auto_paid'>): string {
+    if (detail.is_pending) {
+        return 'Due at';
+    }
+    if (detail.is_auto_paid) {
+        return 'Paid automatically at';
+    }
+    return 'Spent at';
+}
+
 export function buildTransactionFormState(
     transaction: TransactionDetail | null,
     categories: Category[],
     timezone: string,
 ): TransactionFormState {
+    const today = todayLocalDate(timezone);
     if (transaction) {
+        const dueDate = transaction.due_at ? isoToLocalDate(transaction.due_at, timezone) : today;
         return {
             version: transaction.version,
             title: transaction.title,
             amount: transaction.amount,
             category_id: transaction.category_id,
-            spent_at_local: isoToDateTimeLocal(transaction.spent_at, timezone),
+            is_pending: transaction.is_pending,
+            spent_at_local: transaction.is_pending ? '' : isoToDateTimeLocal(transaction.effective_at, timezone),
+            due_date: dueDate || today,
             note: transaction.note ?? '',
             payment_method: transaction.payment_method ?? '',
             tags: [...transaction.tags],
@@ -278,7 +353,9 @@ export function buildTransactionFormState(
         title: '',
         amount: '',
         category_id: categories[0]?.id ?? '',
+        is_pending: false,
         spent_at_local: nowDateTimeLocal(timezone),
+        due_date: today,
         note: '',
         payment_method: '',
         tags: [],
@@ -305,7 +382,9 @@ export interface TransactionPayload {
     title: string;
     amount: string;
     category_id: string;
+    is_pending: boolean;
     spent_at: string;
+    due_date: string;
     note: string;
     payment_method: string;
     tags: string[];
@@ -314,9 +393,12 @@ export interface TransactionPayload {
 }
 
 /**
- * Builds the request body. The datetime-local input has minute precision, so when the user did not
- * touch it while editing, the original `spent_at` is sent back to keep its seconds.
- * `attachment` is omitted when null so edits without a new file stay JSON rather than FormData.
+ * Builds the request body.
+ * - Pending items send `is_pending: true` + `due_date` (no `spent_at`).
+ * - Auto-paid items (`is_auto_paid: true`) send `spent_at: ''` when the datetime-local input was
+ *   untouched so the server keeps `spent_at = NULL` and preserves notification visibility (BR-12).
+ * - Other edited Paid items keep the original `spent_at` seconds when untouched.
+ * - `attachment` is omitted when null so edits without a new file stay JSON rather than FormData.
  */
 export function buildTransactionPayload(
     data: TransactionFormState,
@@ -326,12 +408,25 @@ export function buildTransactionPayload(
     tagsOverride?: string[],
 ): TransactionPayload {
     const spentAtUnchanged = transaction !== null && data.spent_at_local === initial.spent_at_local;
+    let spentAt = '';
+    if (!data.is_pending) {
+        if (spentAtUnchanged && transaction.is_auto_paid) {
+            spentAt = '';
+        } else if (spentAtUnchanged) {
+            spentAt = transaction.spent_at ?? transaction.effective_at;
+        } else {
+            spentAt = dateTimeLocalToIso(data.spent_at_local, timezone);
+        }
+    }
+
     const payload: TransactionPayload = {
         version: data.version,
         title: data.title,
         amount: data.amount,
         category_id: data.category_id,
-        spent_at: spentAtUnchanged ? transaction.spent_at : dateTimeLocalToIso(data.spent_at_local, timezone),
+        is_pending: data.is_pending,
+        spent_at: spentAt,
+        due_date: data.is_pending ? data.due_date : '',
         note: data.note,
         payment_method: data.payment_method,
         tags: tagsOverride ?? data.tags,

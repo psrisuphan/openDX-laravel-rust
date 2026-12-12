@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{LimitUploads, Throttle};
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, auth, categories, summary, transactions, trash};
+use crate::http::handlers::{account, auth, categories, notifications, recurring, summary, transactions, trash};
 
 pub fn routes(route: &mut Router) {
     route.get("/", auth::home);
@@ -35,6 +35,14 @@ pub fn routes(route: &mut Router) {
         route.post("/categories/{id}/hide", categories::hide);
         route.post("/categories/{id}/unhide", categories::unhide);
 
+        route.get("/recurring", recurring::index);
+        route.get("/recurring/create", recurring::create);
+        route.post("/recurring", recurring::store);
+        route.get("/recurring/{id}/edit", recurring::edit);
+        route.put("/recurring/{id}", recurring::update);
+        route.delete("/recurring/{id}", recurring::destroy);
+
+        route.get("/notifications", notifications::index);
         route.get("/summary", summary::show);
 
         route.get("/transactions", transactions::index);
@@ -47,6 +55,8 @@ pub fn routes(route: &mut Router) {
         route
             .put("/transactions/{id}", transactions::update)
             .middleware(LimitUploads::megabytes(3));
+        route.post("/transactions/{id}/confirm", transactions::confirm);
+        route.post("/transactions/{id}/unconfirm", transactions::unconfirm);
         route.delete("/transactions/{id}", transactions::destroy);
 
         route.get("/trash", trash::index);

@@ -178,5 +178,13 @@ pub async fn purge_stale_refresh_tokens(user_id: Uuid) -> laravel::Result<u64> {
 }
 
 pub async fn delete_user(user_id: Uuid) -> laravel::Result<u64> {
-    db::query!("DELETE FROM users WHERE id = {user_id}").delete().await
+    db::transaction(async |_tx| {
+        // Delete transactions first so `recurring_rules` cascade cannot trigger ON DELETE SET NULL
+        // on `recurring_rule_id` while `occurrence_date` is still non-NULL (DR-05).
+        db::query!("DELETE FROM transactions WHERE user_id = {user_id}")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM users WHERE id = {user_id}").delete().await
+    })
+    .await
 }
