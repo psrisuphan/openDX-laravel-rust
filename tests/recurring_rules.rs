@@ -11,7 +11,12 @@ use laravel::testing::prelude::*;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use common::{build_test_jpeg, cleanup_user, create_test_user};
+use common::{TEST_PASSWORD, build_test_jpeg, cleanup_user, create_test_user};
+
+#[derive(Serialize)]
+struct DeleteAccountPayload<'a> {
+    password: &'a str,
+}
 
 #[derive(Serialize)]
 struct RuleCreatePayload<'a> {
@@ -583,4 +588,104 @@ async fn deleting_recurring_rule_removes_pending_and_attachments_while_keeping_p
 
     cleanup_user(user_a.id).await;
     cleanup_user(user_b.id).await;
+}
+
+#[laravel::test]
+async fn deleting_account_cascades_recurring_rules_occurrences_and_attachments(app: Application) {
+    let disk = laravel::storage::fake("local").unwrap();
+    let user = create_test_user("rec_acctdel").await;
+    let (cat, _) = first_two_categories(user.id).await;
+
+    let bkk = period::resolve_timezone("Asia/Bangkok");
+    let today = laravel::now().with_time_zone(bkk).date();
+    let tomorrow = today.tomorrow().unwrap();
+
+    // Create a recurring rule generating today's + tomorrow's occurrences
+    app.post("/recurring")
+        .acting_as(&user)
+        .json(&RuleCreatePayload {
+            title: "Phone Plan",
+            amount: "599.00",
+            category_id: cat.to_string(),
+            frequency_unit: "day",
+            frequency_interval: "1",
+            start_date: &today.to_string(),
+            end_date: Some(&tomorrow.to_string()),
+            note: "",
+            payment_method: "PromptPay",
+            tags: vec!["Bills"],
+        })
+        .await
+        .assert_redirect_to("/recurring");
+
+    let rule_id: Uuid =
+        db::query!("SELECT id FROM recurring_rules WHERE user_id = {user.id} AND title = 'Phone Plan' LIMIT 1")
+            .scalar()
+            .await
+            .unwrap()
+            .unwrap();
+
+    // Confirm today's occurrence (Paid) and attach a receipt to tomorrow's pending occurrence
+    let today_occ_id: Uuid = db::query!(
+        "SELECT id FROM transactions WHERE recurring_rule_id = {rule_id} AND occurrence_date = {today} LIMIT 1"
+    )
+    .scalar()
+    .await
+    .unwrap()
+    .unwrap();
+    app.post(format!("/transactions/{today_occ_id}/confirm"))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(format!("/transactions/{today_occ_id}"));
+
+    let tomorrow_occ_id: Uuid = db::query!(
+        "SELECT id FROM transactions WHERE recurring_rule_id = {rule_id} AND occurrence_date = {tomorrow} LIMIT 1"
+    )
+    .scalar()
+    .await
+    .unwrap()
+    .unwrap();
+    let blob_key = format!("{}/{}.jpg", user.id, laravel::str::uuid());
+    disk.put(&blob_key, build_test_jpeg(64, 64, &[])).await.unwrap();
+    attachments_repo::upsert(user.id, tomorrow_occ_id, &blob_key, 64, 64)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Delete account via DELETE /account (BR-13, FR-AC-04): verifies transactions-first order & storage cleanup
+    app.delete("/account")
+        .acting_as(&user)
+        .json(&DeleteAccountPayload {
+            password: TEST_PASSWORD,
+        })
+        .await
+        .assert_redirect_to("/login");
+
+    let remaining_users: i64 = db::query!("SELECT COUNT(*) FROM users WHERE id = {user.id}")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap();
+    let remaining_rules: i64 = db::query!("SELECT COUNT(*) FROM recurring_rules WHERE user_id = {user.id}")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap();
+    let remaining_txs: i64 = db::query!("SELECT COUNT(*) FROM transactions WHERE user_id = {user.id}")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap();
+    let remaining_attachments: i64 =
+        db::query!("SELECT COUNT(*) FROM attachments WHERE transaction_id = {tomorrow_occ_id}")
+            .scalar()
+            .await
+            .unwrap()
+            .unwrap();
+
+    assert_eq!(remaining_users, 0);
+    assert_eq!(remaining_rules, 0);
+    assert_eq!(remaining_txs, 0);
+    assert_eq!(remaining_attachments, 0);
+    disk.assert_missing(&blob_key).await;
 }
