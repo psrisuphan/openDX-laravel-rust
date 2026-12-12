@@ -156,6 +156,22 @@ export function shouldReloadOnClear(isSearching: boolean, searchQuery: string, s
     return isSearching || searchQuery.length > 0 || searchError !== null;
 }
 
+/**
+ * Resolves the search term to send when toggling or clearing a tag filter so an in-flight typed
+ * search (valid 3–100 chars) is included in the same reload instead of triggering a second
+ * debounced reload 300 ms later.
+ */
+export function effectiveSearchForTagAction(queryText: string, searchQuery: string, isSearching: boolean): string {
+    const trimmed = queryText.trim();
+    if (trimmed.length === 0) {
+        return '';
+    }
+    if (searchValidationHint(trimmed) === null) {
+        return trimmed;
+    }
+    return isSearching ? searchQuery : '';
+}
+
 export function dayTotalLabel(isSearching: boolean, activeTag: string | null): string {
     return isSearching || activeTag !== null ? 'Matching day total' : 'Day total';
 }

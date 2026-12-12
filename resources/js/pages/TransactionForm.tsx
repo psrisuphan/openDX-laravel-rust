@@ -6,7 +6,7 @@ import { AttachmentField } from '../components/AttachmentField';
 import { FieldError } from '../components/FormControls';
 import { TagsInput } from '../components/TagsInput';
 import { Workspace } from '../components/Workspace';
-import { commitPendingTag } from '../tags';
+import { commitPendingTag, paymentMethodHint } from '../tags';
 import {
     buildTransactionFormState,
     buildTransactionPayload,
@@ -39,11 +39,12 @@ export default function TransactionForm({ timezone, categories, defaults, transa
         onClearServerError: () => form.clearErrors('attachment'),
     });
 
+    const localPaymentMethodHint = paymentMethodHint(form.data.payment_method);
     const canSubmit = canSubmitTransactionForm(
         form.processing,
         noSelectableCategories,
         attachmentController.compressing,
-        attachmentController.clientError !== null,
+        attachmentController.clientError !== null || localPaymentMethodHint !== null,
     );
 
     function submit(event: FormEvent<HTMLFormElement>) {
@@ -178,7 +179,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                             placeholder="Cash, PromptPay, credit card..."
                         />
                     </label>
-                    <FieldError message={form.errors.payment_method} />
+                    <FieldError message={localPaymentMethodHint ?? form.errors.payment_method} />
                 </div>
 
                 <TagsInput

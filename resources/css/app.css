@@ -148,7 +148,7 @@
     }
 
     .tag-chip {
-        @apply inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-400 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100;
+        @apply inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-slate-400 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100;
     }
 
     .tag-chip-active {

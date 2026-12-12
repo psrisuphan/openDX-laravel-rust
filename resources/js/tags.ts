@@ -64,3 +64,11 @@ export function shouldAddTagOnKey(event: {
 export function toggleTagFilter(activeTag: string | null, clickedTag: string): string | null {
     return tagsEqualIgnoreCase(clickedTag, activeTag) ? null : clickedTag;
 }
+
+export function paymentMethodHint(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (unicodeCharCount(trimmed) > MAX_PAYMENT_METHOD_CHARS) {
+        return `Enter a payment method up to ${MAX_PAYMENT_METHOD_CHARS} characters.`;
+    }
+    return null;
+}

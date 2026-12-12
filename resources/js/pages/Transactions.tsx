@@ -19,6 +19,7 @@ import {
     buildTransactionsReloadParams,
     canClearSearch,
     dayTotalLabel,
+    effectiveSearchForTagAction,
     groupTransactionsByDay,
     searchValidationHint,
     shouldAutoReloadSearch,
@@ -129,11 +130,13 @@ export default function Transactions({
 
     function handleTagClick(tag: string) {
         const nextTag = toggleTagFilter(activeTag, tag);
-        reloadList(periodSelectionFromFilters(filters), isSearching ? searchQuery : '', nextTag);
+        const activeQuery = effectiveSearchForTagAction(queryText, searchQuery, isSearching);
+        reloadList(periodSelectionFromFilters(filters), activeQuery, nextTag);
     }
 
     function handleClearTag() {
-        reloadList(periodSelectionFromFilters(filters), isSearching ? searchQuery : '', null);
+        const activeQuery = effectiveSearchForTagAction(queryText, searchQuery, isSearching);
+        reloadList(periodSelectionFromFilters(filters), activeQuery, null);
     }
 
     return (
