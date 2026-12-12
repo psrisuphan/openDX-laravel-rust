@@ -47,6 +47,8 @@ pub fn routes(route: &mut Router) {
         route
             .put("/transactions/{id}", transactions::update)
             .middleware(LimitUploads::megabytes(3));
+        route.post("/transactions/{id}/confirm", transactions::confirm);
+        route.post("/transactions/{id}/unconfirm", transactions::unconfirm);
         route.delete("/transactions/{id}", transactions::destroy);
 
         route.get("/trash", trash::index);

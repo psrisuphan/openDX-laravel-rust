@@ -5,19 +5,23 @@ use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::pagination::CursorPaginator;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use laravel::validation::invalid;
 
+use crate::attachments;
 use crate::reports::{
     self,
     model::PeriodTotals,
     period::{self, DateRange, PeriodFilters, PeriodQueryInput},
 };
-use crate::{attachments, categories};
 
 use super::{
-    amount,
-    model::{TransactionDetail, TransactionListItem, TrashItem, ValidatedTransaction},
+    amount, fields,
+    model::{
+        PendingTransactionItem, TransactionDetail, TransactionDetailRow, TransactionListItem, TrashItem,
+        ValidatedTransaction,
+    },
     repository,
     search::{self, SearchState, TagFilterState},
     tags, timestamp,
@@ -36,11 +40,23 @@ struct UploadedAttachment {
     height: i32,
 }
 
+pub enum ConfirmOutcome {
+    Confirmed,
+    AlreadyPaid,
+}
+
+pub enum UnconfirmOutcome {
+    Reverted,
+    NotRevertible,
+}
+
 pub struct TransactionWriteInput<'a> {
     pub title: &'a str,
     pub amount: &'a str,
     pub category_id: &'a str,
-    pub spent_at: &'a str,
+    pub is_pending: bool,
+    pub spent_at: Option<&'a str>,
+    pub due_date: Option<&'a str>,
     pub note: Option<&'a str>,
     pub payment_method: Option<&'a str>,
     pub tags: &'a [String],
@@ -152,6 +168,19 @@ pub async fn list_page(
     Ok(page.map(|row| row.into_list_item(&daily_totals)))
 }
 
+pub async fn list_pending(
+    user_id: Uuid,
+    timezone: &str,
+    range: &DateRange,
+    active_search: Option<&str>,
+    active_tag: Option<&str>,
+) -> laravel::Result<Vec<PendingTransactionItem>> {
+    match active_search {
+        Some(term) => repository::list_pending_search(user_id, timezone, term, active_tag).await,
+        None => repository::list_pending_in_range(user_id, timezone, range, active_tag).await,
+    }
+}
+
 pub async fn list_totals(
     user_id: Uuid,
     range: &DateRange,
@@ -204,7 +233,8 @@ pub async fn create(
     input: &TransactionWriteInput<'_>,
     attachment: Option<&UploadedFile>,
 ) -> laravel::Result<Uuid> {
-    let valid = validate(user_id, input, None).await?;
+    let timezone = user_timezone(user_id).await?;
+    let valid = validate(user_id, input, &timezone, None).await?;
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
         None => None,
@@ -261,7 +291,8 @@ pub async fn update(
         invalid!(version => VERSION_CONFLICT_MESSAGE);
     }
 
-    let valid = validate(user_id, input, Some(existing.category_id)).await?;
+    let timezone = user_timezone(user_id).await?;
+    let valid = validate(user_id, input, &timezone, Some(&existing)).await?;
 
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
@@ -334,6 +365,26 @@ pub async fn update(
     }
 }
 
+pub async fn confirm_payment(user_id: Uuid, id: Uuid) -> laravel::Result<ConfirmOutcome> {
+    if repository::confirm_payment(user_id, id).await? > 0 {
+        return Ok(ConfirmOutcome::Confirmed);
+    }
+    if repository::find_active(user_id, id).await?.is_none() {
+        abort!(404);
+    }
+    Ok(ConfirmOutcome::AlreadyPaid)
+}
+
+pub async fn unconfirm_payment(user_id: Uuid, id: Uuid) -> laravel::Result<UnconfirmOutcome> {
+    if repository::unconfirm_payment(user_id, id).await? > 0 {
+        return Ok(UnconfirmOutcome::Reverted);
+    }
+    if repository::find_active(user_id, id).await?.is_none() {
+        abort!(404);
+    }
+    Ok(UnconfirmOutcome::NotRevertible)
+}
+
 pub async fn soft_delete(user_id: Uuid, id: Uuid) -> laravel::Result<()> {
     if repository::soft_delete(user_id, id).await? == 0 {
         abort!(404);
@@ -384,46 +435,31 @@ pub async fn empty_trash(user_id: Uuid) -> laravel::Result<()> {
 async fn validate(
     user_id: Uuid,
     input: &TransactionWriteInput<'_>,
-    current_category_id: Option<Uuid>,
+    timezone: &str,
+    existing: Option<&TransactionDetailRow>,
 ) -> laravel::Result<ValidatedTransaction> {
-    let title = input.title.trim();
-    let title_len = title.chars().count();
-    if title_len == 0 {
-        invalid!(title => "Enter a title.");
-    }
-    if title_len > 100 {
-        invalid!(title => "Enter a title up to 100 characters.");
-    }
+    let title = match fields::validate_title(input.title) {
+        Ok(value) => value,
+        Err(message) => invalid!(title => message),
+    };
 
     let amount = match amount::parse_canonical(input.amount) {
         Ok(canonical) => canonical,
         Err(message) => invalid!(amount => message),
     };
 
-    let Ok(category_id) = Uuid::parse_str(input.category_id.trim()) else {
-        invalid!(category_id => "Choose a valid category.");
+    let current_category_id = existing.map(|row| row.category_id);
+    let category_id = match fields::validate_category(user_id, input.category_id, current_category_id).await? {
+        Ok(id) => id,
+        Err(message) => invalid!(category_id => message),
     };
 
-    let Some(category) = categories::repository::find(user_id, category_id).await? else {
-        invalid!(category_id => "Choose a valid category.");
+    let (spent_at, due_at) = resolve_schedule_fields(input, timezone, existing)?;
+
+    let note = match fields::validate_note(input.note) {
+        Ok(value) => value,
+        Err(message) => invalid!(note => message),
     };
-
-    let keeping_existing_hidden = current_category_id == Some(category_id);
-    if category.is_hidden && !keeping_existing_hidden {
-        invalid!(category_id => "Choose an active category.");
-    }
-
-    let spent_at = input.spent_at.trim();
-    if !timestamp::is_valid(spent_at) {
-        invalid!(spent_at => "Enter a valid date and time.");
-    }
-
-    let note = input.note.map(str::trim).filter(|n| !n.is_empty());
-    if let Some(note_text) = note
-        && note_text.chars().count() > 1000
-    {
-        invalid!(note => "Enter a note up to 1,000 characters.");
-    }
 
     let payment_method = match tags::validate_payment_method(input.payment_method) {
         Ok(value) => value,
@@ -436,12 +472,68 @@ async fn validate(
     };
 
     Ok(ValidatedTransaction {
-        title: title.to_owned(),
+        title,
         amount,
         category_id,
-        spent_at: spent_at.to_owned(),
-        note: note.map(ToOwned::to_owned),
+        spent_at,
+        due_at,
+        note,
         payment_method,
         tags,
     })
+}
+
+fn resolve_schedule_fields(
+    input: &TransactionWriteInput<'_>,
+    timezone: &str,
+    existing: Option<&TransactionDetailRow>,
+) -> laravel::Result<(Option<String>, Option<Timestamp>)> {
+    let tz = period::resolve_timezone(timezone);
+    let is_pending_target = match existing {
+        Some(row) => row.is_pending,
+        None => input.is_pending,
+    };
+
+    if is_pending_target {
+        let raw_due = input.due_date.map(str::trim).unwrap_or_default();
+        let Some(due_date) = timestamp::parse_calendar_date(raw_due) else {
+            invalid!(due_date => "Enter a valid due date.");
+        };
+        let today = timestamp::today_in_timezone(&tz);
+        if due_date < today {
+            invalid!(due_date => "Due date must be today or in the future.");
+        }
+        let due_at = timestamp::local_end_of_day_utc(due_date, &tz)?;
+        return Ok((None, Some(due_at)));
+    }
+
+    let existing_due_at = existing
+        .and_then(|row| row.due_at.as_deref())
+        .and_then(|iso| iso.parse::<Timestamp>().ok());
+
+    let raw_spent = input.spent_at.map(str::trim).filter(|value| !value.is_empty());
+
+    // Editing an auto-paid item (`spent_at IS NULL AND due_at <= now()`): keep `spent_at = NULL`
+    // unless the user changed the date/time so the item remains visible in notifications (BR-12).
+    if let Some(row) = existing
+        && row.is_auto_paid
+    {
+        let unchanged = match (raw_spent, row.due_at.as_deref()) {
+            (None, _) => true,
+            (Some(submitted), Some(due_iso)) => timestamp::same_instant(submitted, due_iso),
+            (Some(_), None) => false,
+        };
+        if unchanged {
+            return Ok((None, existing_due_at));
+        }
+    }
+
+    let Some(spent_at) = raw_spent else {
+        invalid!(spent_at => "Enter a valid date and time.");
+    };
+    if !timestamp::is_valid(spent_at) {
+        invalid!(spent_at => "Enter a valid date and time.");
+    }
+
+    Ok((Some(spent_at.to_owned()), existing_due_at))
 }

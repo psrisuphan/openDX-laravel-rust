@@ -6,7 +6,8 @@ use laravel::time::Timestamp;
 use crate::reports::period::DateRange;
 
 use super::model::{
-    DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem, ValidatedTransaction,
+    DailyTotal, HardDeleteTarget, PendingTransactionItem, TransactionDetailRow, TransactionListRow, TrashItem,
+    ValidatedTransaction,
 };
 use super::search::like_contains_pattern;
 
@@ -52,7 +53,7 @@ pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
 }
 
 fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
-    let select: [Selection; 17] = [
+    let select: [Selection; 20] = [
         col("t.id").into(),
         col("t.effective_at").alias("cursor_effective_at"),
         col("t.title").into(),
@@ -60,10 +61,12 @@ fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
         col("t.note").into(),
         col("t.payment_method").into(),
         db::raw!("to_jsonb(t.tags)").alias("tags"),
-        db::raw!("to_char(COALESCE(t.spent_at, t.effective_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')")
-            .alias("spent_at"),
+        db::raw!("to_char(t.spent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("spent_at"),
+        db::raw!("to_char(t.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("due_at"),
         db::raw!("to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("effective_at"),
         db::raw!("to_char(t.effective_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("local_date"),
+        db::raw!("(t.spent_at IS NULL AND t.due_at <= now())").alias("is_auto_paid"),
+        col("t.recurring_rule_id").into(),
         db::raw!("a.id IS NOT NULL").alias("has_attachment"),
         col("c.id").alias("category_id"),
         col("c.key").alias("category_key"),
@@ -83,6 +86,80 @@ fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
         .filter(paid_condition())
+}
+
+fn base_pending_query(user_id: Uuid, timezone: &str) -> Builder {
+    let select: [Selection; 16] = [
+        col("t.id").into(),
+        col("t.title").into(),
+        db::raw!("t.amount::text").alias("amount"),
+        col("t.note").into(),
+        col("t.payment_method").into(),
+        db::raw!("to_jsonb(t.tags)").alias("tags"),
+        db::raw!("to_char(t.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("due_at"),
+        db::raw!("to_char(t.due_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("due_local_date"),
+        col("t.recurring_rule_id").into(),
+        db::raw!("a.id IS NOT NULL").alias("has_attachment"),
+        col("c.id").alias("category_id"),
+        col("c.key").alias("category_key"),
+        col("c.name").alias("category_name"),
+        col("c.icon").alias("category_icon"),
+        col("c.color").alias("category_color"),
+        col("c.is_hidden").alias("category_is_hidden"),
+    ];
+
+    db::table("transactions as t")
+        .join(
+            "categories as c",
+            col("c.user_id").eq(col("t.user_id")) & col("c.id").eq(col("t.category_id")),
+        )
+        .left_join("attachments as a", col("a.transaction_id").eq(col("t.id")))
+        .select(select)
+        .filter(col("t.user_id").eq(user_id))
+        .filter(col("t.deleted_at").is_null())
+        .filter(pending_condition())
+}
+
+/// Pending transactions due within the selected period, ordered nearest due date first (FR-TX-11).
+pub async fn list_pending_in_range(
+    user_id: Uuid,
+    timezone: &str,
+    range: &DateRange,
+    active_tag: Option<&str>,
+) -> laravel::Result<Vec<PendingTransactionItem>> {
+    let mut query = base_pending_query(user_id, timezone)
+        .filter(col("t.due_at").ge(range.start_utc))
+        .filter(col("t.due_at").lt(range.end_utc));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    query
+        .order_by(col("t.due_at").asc())
+        .order_by(col("t.id").asc())
+        .get::<PendingTransactionItem>()
+        .await
+}
+
+/// Pending transactions matching a search term across all dates (FR-RP-09, FR-TX-11).
+pub async fn list_pending_search(
+    user_id: Uuid,
+    timezone: &str,
+    term: &str,
+    active_tag: Option<&str>,
+) -> laravel::Result<Vec<PendingTransactionItem>> {
+    let mut query = base_pending_query(user_id, timezone).filter(search_condition(term));
+
+    if let Some(tag) = active_tag {
+        query = query.filter(tag_condition(tag));
+    }
+
+    query
+        .order_by(col("t.due_at").asc())
+        .order_by(col("t.id").asc())
+        .get::<PendingTransactionItem>()
+        .await
 }
 
 pub async fn list_page_in_range(
@@ -172,8 +249,15 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Tran
             t.note,
             t.payment_method,
             to_jsonb(t.tags) AS tags,
-            to_char(COALESCE(t.spent_at, t.effective_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS spent_at,
+            to_char(t.spent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS spent_at,
+            to_char(t.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS due_at,
             to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS effective_at,
+            (t.spent_at IS NULL AND t.due_at > now()) AS is_pending,
+            (t.spent_at IS NULL AND t.due_at <= now()) AS is_auto_paid,
+            (t.spent_at IS NULL AND t.due_at > now()) AS can_confirm_payment,
+            (t.spent_at IS NOT NULL AND t.due_at IS NOT NULL AND t.due_at > now()) AS can_unconfirm_payment,
+            t.recurring_rule_id,
+            to_char(t.occurrence_date, 'YYYY-MM-DD') AS occurrence_date,
             to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
             to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at,
             t.xmin::text AS version,
@@ -199,9 +283,10 @@ pub async fn create(user_id: Uuid, tx: &ValidatedTransaction) -> laravel::Result
     let note = tx.note.as_deref();
     let payment_method = tx.payment_method.as_deref();
     let tags = tx.tags.as_slice();
-    let spent_at = tx.spent_at.as_str();
+    let spent_at = tx.spent_at.as_deref();
+    let due_at = tx.due_at;
     db::query!(
-        "INSERT INTO transactions (id, user_id, category_id, title, amount, note, payment_method, tags, spent_at, created_at, updated_at)
+        "INSERT INTO transactions (id, user_id, category_id, title, amount, note, payment_method, tags, due_at, spent_at, created_at, updated_at)
         VALUES (
             {id},
             {user_id},
@@ -211,6 +296,7 @@ pub async fn create(user_id: Uuid, tx: &ValidatedTransaction) -> laravel::Result
             {note},
             {payment_method},
             ARRAY(SELECT jsonb_array_elements_text(({tags})::jsonb)),
+            {due_at},
             ({spent_at}::text)::timestamptz,
             now(),
             now()
@@ -233,7 +319,8 @@ pub async fn update_with_version(
     let note = tx.note.as_deref();
     let payment_method = tx.payment_method.as_deref();
     let tags = tx.tags.as_slice();
-    let spent_at = tx.spent_at.as_str();
+    let spent_at = tx.spent_at.as_deref();
+    let due_at = tx.due_at;
     db::query!(
         "UPDATE transactions SET
             category_id = {category_id},
@@ -242,9 +329,39 @@ pub async fn update_with_version(
             note = {note},
             payment_method = {payment_method},
             tags = ARRAY(SELECT jsonb_array_elements_text(({tags})::jsonb)),
+            due_at = {due_at},
             spent_at = ({spent_at}::text)::timestamptz,
             updated_at = now()
         WHERE id = {id} AND user_id = {user_id} AND deleted_at IS NULL AND xmin = ({version}::text)::xid"
+    )
+    .update()
+    .await
+}
+
+/// Confirms a still-pending expense by setting `spent_at = now()` (FR-PE-03, BR-03).
+pub async fn confirm_payment(user_id: Uuid, id: Uuid) -> laravel::Result<u64> {
+    db::query!(
+        "UPDATE transactions SET spent_at = now(), updated_at = now()
+        WHERE id = {id}
+          AND user_id = {user_id}
+          AND deleted_at IS NULL
+          AND spent_at IS NULL
+          AND due_at > now()"
+    )
+    .update()
+    .await
+}
+
+/// Reverts a manually confirmed pending expense back to Pending while still before `due_at` (FR-PE-05).
+pub async fn unconfirm_payment(user_id: Uuid, id: Uuid) -> laravel::Result<u64> {
+    db::query!(
+        "UPDATE transactions SET spent_at = NULL, updated_at = now()
+        WHERE id = {id}
+          AND user_id = {user_id}
+          AND deleted_at IS NULL
+          AND spent_at IS NOT NULL
+          AND due_at IS NOT NULL
+          AND due_at > now()"
     )
     .update()
     .await
