@@ -163,6 +163,7 @@ async fn logout_all_devices_and_delete_account_revoke_all_sessions_and_cascade_d
         .create();
 
     app.scope(async || {
+        let _disk = laravel::storage::fake("local").unwrap();
         let user = create_test_user("accmgmt").await;
         let ip_a = IpAddr::V4(Ipv4Addr::new(10, 10, 2, 1));
         let ip_b = IpAddr::V4(Ipv4Addr::new(10, 10, 2, 2));

@@ -2,7 +2,7 @@ use laravel::db;
 use laravel::str::Uuid;
 use laravel::validation::{InvalidInput, invalid};
 
-use crate::{categories, transactions};
+use crate::{attachments, categories, transactions};
 
 use super::{model::User, password, repository, validation};
 
@@ -112,9 +112,9 @@ pub async fn authenticate(raw_username: &str, raw_password: &str) -> laravel::Re
 
     repository::reset_failed_logins(user.id).await?;
 
-    // Lazy processing on login (BR-06): purge expired 7-day trash and stale refresh tokens.
+    // Lazy processing on login (BR-06): purge expired 7-day trash (including attachments) and stale refresh tokens.
     // Non-fatal so a cleanup failure never blocks login, but logged so it is visible (no user data beyond the id).
-    if let Err(error) = transactions::repository::purge_expired_trash(user.id).await {
+    if let Err(error) = transactions::service::purge_expired_trash(user.id).await {
         tracing::warn!(user_id = %user.id, %error, "lazy trash purge on login failed");
     }
     if let Err(error) = repository::purge_stale_refresh_tokens(user.id).await {
@@ -170,8 +170,9 @@ pub async fn delete_account(user: &User, current_password: &str) -> laravel::Res
         invalid!(password => "The password is incorrect.");
     }
 
-    // Cascades to sessions, refresh_tokens, categories, and transactions (BR-13).
-    // Phase 4 will delete S3 attachment objects after the DB cascade commits.
+    // 1. Delete user in PostgreSQL (cascades sessions, refresh_tokens, categories, transactions, attachments).
+    // 2. Delete all stored receipt objects under `{user_id}/` best-effort (FR-AC-04, BR-13).
     repository::delete_user(user.id).await?;
+    attachments::storage::delete_user_directory_best_effort(user.id).await;
     Ok(())
 }

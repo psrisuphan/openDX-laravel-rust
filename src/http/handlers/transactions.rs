@@ -1,4 +1,5 @@
 use laravel::auth::Authenticated;
+use laravel::http::UploadedFile;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -24,6 +25,7 @@ pub struct CreateTransactionInput {
     category_id: Option<String>,
     spent_at: Option<String>,
     note: Option<String>,
+    attachment: Option<UploadedFile>,
 }
 
 #[laravel::input]
@@ -35,6 +37,9 @@ pub struct UpdateTransactionInput {
     category_id: Option<String>,
     spent_at: Option<String>,
     note: Option<String>,
+    attachment: Option<UploadedFile>,
+    #[serde(default)]
+    remove_attachment: bool,
 }
 
 #[laravel::auth::page(home)]
@@ -100,6 +105,7 @@ pub async fn store(
         input.category_id.as_deref().unwrap_or_default(),
         input.spent_at.as_deref().unwrap_or_default(),
         input.note.as_deref(),
+        input.attachment.as_ref(),
     )
     .await?;
     Ok(Redirect::to("/transactions"))
@@ -143,6 +149,8 @@ pub async fn update(
         input.category_id.as_deref().unwrap_or_default(),
         input.spent_at.as_deref().unwrap_or_default(),
         input.note.as_deref(),
+        input.attachment.as_ref(),
+        input.remove_attachment,
     )
     .await?;
     Ok(Redirect::to(format!("/transactions/{id}")))

@@ -1,17 +1,19 @@
 use std::collections::HashMap;
 
 use laravel::abort;
+use laravel::db;
+use laravel::http::UploadedFile;
 use laravel::pagination::CursorPaginator;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 use laravel::validation::invalid;
 
-use crate::categories;
 use crate::reports::{
     self,
     model::PeriodTotals,
     period::{self, DateRange, PeriodFilters, PeriodQueryInput},
 };
+use crate::{attachments, categories};
 
 use super::{
     amount,
@@ -20,6 +22,19 @@ use super::{
     search::{self, SearchState},
     timestamp,
 };
+
+const VERSION_CONFLICT_MESSAGE: &str = "This transaction was modified elsewhere. Reload the page and try again.";
+
+enum UpdateTxOutcome {
+    Conflict,
+    Updated { old_blob_key: Option<String> },
+}
+
+struct UploadedAttachment {
+    blob_key: String,
+    width: i32,
+    height: i32,
+}
 
 pub struct ValidatedTransaction {
     pub title: String,
@@ -138,7 +153,11 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Transaction
     let Some(item) = repository::find_active(user_id, id).await? else {
         abort!(404);
     };
-    Ok(item)
+    let attachment = match attachments::repository::find_for_transaction(user_id, id).await? {
+        Some(row) => Some(attachments::service::build_view(row).await?),
+        None => None,
+    };
+    Ok(item.into_detail(attachment))
 }
 
 pub async fn create(
@@ -148,17 +167,55 @@ pub async fn create(
     raw_category_id: &str,
     spent_at: &str,
     note: Option<&str>,
+    attachment: Option<&UploadedFile>,
 ) -> laravel::Result<Uuid> {
     let valid = validate(user_id, title, raw_amount, raw_category_id, spent_at, note, None).await?;
-    repository::create(
-        user_id,
-        valid.category_id,
-        &valid.title,
-        &valid.amount,
-        valid.note.as_deref(),
-        &valid.spent_at,
-    )
-    .await
+    let validated_image = match attachment {
+        Some(file) => Some(attachments::service::validate_upload(file).await?),
+        None => None,
+    };
+
+    let uploaded = match validated_image {
+        Some(image) => {
+            let blob_key = attachments::storage::new_blob_key(user_id);
+            attachments::storage::put_jpeg(&blob_key, image.bytes).await?;
+            Some(UploadedAttachment {
+                blob_key,
+                width: image.width,
+                height: image.height,
+            })
+        }
+        None => None,
+    };
+
+    let result = db::transaction(async |_tx| {
+        let tx_id = repository::create(
+            user_id,
+            valid.category_id,
+            &valid.title,
+            &valid.amount,
+            valid.note.as_deref(),
+            &valid.spent_at,
+        )
+        .await?;
+
+        if let Some(ref uploaded) = uploaded {
+            attachments::repository::upsert(user_id, tx_id, &uploaded.blob_key, uploaded.width, uploaded.height)
+                .await?;
+        }
+
+        Ok(tx_id)
+    })
+    .await;
+
+    if let Err(error) = result {
+        if let Some(uploaded) = uploaded {
+            attachments::storage::delete_best_effort(&uploaded.blob_key).await;
+        }
+        return Err(error);
+    }
+
+    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -171,6 +228,8 @@ pub async fn update(
     raw_category_id: &str,
     spent_at: &str,
     note: Option<&str>,
+    attachment: Option<&UploadedFile>,
+    remove_attachment: bool,
 ) -> laravel::Result<()> {
     let Some(existing) = repository::find_active(user_id, id).await? else {
         abort!(404);
@@ -178,7 +237,7 @@ pub async fn update(
 
     let version = version.trim();
     if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) || version.parse::<u32>().is_err() {
-        invalid!(version => "This transaction was modified elsewhere. Reload the page and try again.");
+        invalid!(version => VERSION_CONFLICT_MESSAGE);
     }
 
     let valid = validate(
@@ -192,26 +251,85 @@ pub async fn update(
     )
     .await?;
 
-    let updated = repository::update_with_version(
-        user_id,
-        id,
-        version,
-        valid.category_id,
-        &valid.title,
-        &valid.amount,
-        valid.note.as_deref(),
-        &valid.spent_at,
-    )
-    .await?;
+    let validated_image = match attachment {
+        Some(file) => Some(attachments::service::validate_upload(file).await?),
+        None => None,
+    };
 
-    if updated == 0 {
-        if repository::find_active(user_id, id).await?.is_none() {
-            abort!(404);
-        }
-        invalid!(version => "This transaction was modified elsewhere. Reload the page and try again.");
+    // Short-circuit obvious stale tabs before uploading a new object to storage.
+    if existing.version != version {
+        invalid!(version => VERSION_CONFLICT_MESSAGE);
     }
 
-    Ok(())
+    let uploaded = match validated_image {
+        Some(image) => {
+            let blob_key = attachments::storage::new_blob_key(user_id);
+            attachments::storage::put_jpeg(&blob_key, image.bytes).await?;
+            Some(UploadedAttachment {
+                blob_key,
+                width: image.width,
+                height: image.height,
+            })
+        }
+        None => None,
+    };
+
+    let outcome = db::transaction(async |_tx| {
+        let updated = repository::update_with_version(
+            user_id,
+            id,
+            version,
+            valid.category_id,
+            &valid.title,
+            &valid.amount,
+            valid.note.as_deref(),
+            &valid.spent_at,
+        )
+        .await?;
+
+        if updated == 0 {
+            return Ok(UpdateTxOutcome::Conflict);
+        }
+
+        // The UPDATE above holds the row lock on `transactions(id)`, serializing attachment writes.
+        // A newly uploaded image always takes precedence over `remove_attachment`.
+        let old_blob_key = if let Some(ref uploaded) = uploaded {
+            let old_key = attachments::repository::find_blob_key(user_id, id).await?;
+            attachments::repository::upsert(user_id, id, &uploaded.blob_key, uploaded.width, uploaded.height).await?;
+            old_key
+        } else if remove_attachment {
+            attachments::repository::delete_for_transaction(user_id, id).await?
+        } else {
+            None
+        };
+
+        Ok(UpdateTxOutcome::Updated { old_blob_key })
+    })
+    .await;
+
+    match outcome {
+        Ok(UpdateTxOutcome::Updated { old_blob_key }) => {
+            if let Some(old_key) = old_blob_key {
+                attachments::storage::delete_best_effort(&old_key).await;
+            }
+            Ok(())
+        }
+        Ok(UpdateTxOutcome::Conflict) => {
+            if let Some(uploaded) = uploaded {
+                attachments::storage::delete_best_effort(&uploaded.blob_key).await;
+            }
+            if repository::find_active(user_id, id).await?.is_none() {
+                abort!(404);
+            }
+            invalid!(version => VERSION_CONFLICT_MESSAGE);
+        }
+        Err(error) => {
+            if let Some(uploaded) = uploaded {
+                attachments::storage::delete_best_effort(&uploaded.blob_key).await;
+            }
+            Err(error)
+        }
+    }
 }
 
 pub async fn soft_delete(user_id: Uuid, id: Uuid) -> laravel::Result<()> {
@@ -221,15 +339,23 @@ pub async fn soft_delete(user_id: Uuid, id: Uuid) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Hard-deletes expired (>7 day) trash items and removes their storage objects best-effort
+/// (FR-TX-07, FR-AT-06, BR-06).
+pub async fn purge_expired_trash(user_id: Uuid) -> laravel::Result<()> {
+    let blob_keys = repository::purge_expired_trash_returning_blob_keys(user_id).await?;
+    attachments::storage::delete_many_best_effort(&blob_keys).await;
+    Ok(())
+}
+
 pub async fn list_trash(user_id: Uuid) -> laravel::Result<(String, Vec<TrashItem>)> {
-    repository::purge_expired_trash(user_id).await?;
+    purge_expired_trash(user_id).await?;
     let timezone = user_timezone(user_id).await?;
     let items = repository::list_trash(user_id).await?;
     Ok((timezone, items))
 }
 
 pub async fn restore_from_trash(user_id: Uuid, id: Uuid) -> laravel::Result<()> {
-    repository::purge_expired_trash(user_id).await?;
+    purge_expired_trash(user_id).await?;
     if repository::restore(user_id, id).await? == 0 {
         abort!(404);
     }
@@ -237,15 +363,19 @@ pub async fn restore_from_trash(user_id: Uuid, id: Uuid) -> laravel::Result<()> 
 }
 
 pub async fn hard_delete_from_trash(user_id: Uuid, id: Uuid) -> laravel::Result<()> {
-    repository::purge_expired_trash(user_id).await?;
-    if repository::hard_delete_one(user_id, id).await? == 0 {
+    purge_expired_trash(user_id).await?;
+    let Some(blob_key) = repository::hard_delete_one_returning_blob_key(user_id, id).await? else {
         abort!(404);
+    };
+    if let Some(key) = blob_key {
+        attachments::storage::delete_best_effort(&key).await;
     }
     Ok(())
 }
 
 pub async fn empty_trash(user_id: Uuid) -> laravel::Result<()> {
-    repository::empty_trash(user_id).await?;
+    let blob_keys = repository::empty_trash_returning_blob_keys(user_id).await?;
+    attachments::storage::delete_many_best_effort(&blob_keys).await;
     Ok(())
 }
 

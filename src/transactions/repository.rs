@@ -5,10 +5,13 @@ use laravel::time::Timestamp;
 
 use crate::reports::period::DateRange;
 
-use super::model::{DailyTotal, TransactionDetail, TransactionListRow, TrashItem};
+use super::model::{DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem};
 
 /// Number of transactions loaded per infinite-scroll page (FR-TX-10).
 pub const PAGE_SIZE: u64 = 30;
+
+/// Chunk size when deleting locked transaction IDs with `IN (...)`.
+const DELETE_CHUNK_SIZE: usize = 500;
 
 /// Single source of truth for Paid transactions (BR-02, FR-RP-02, FR-RP-04).
 pub fn paid_condition() -> Condition {
@@ -36,7 +39,7 @@ pub async fn user_timezone(user_id: Uuid) -> laravel::Result<String> {
 }
 
 fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
-    let select: [Selection; 14] = [
+    let select: [Selection; 15] = [
         col("t.id").into(),
         col("t.effective_at").alias("cursor_effective_at"),
         col("t.title").into(),
@@ -46,6 +49,7 @@ fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
             .alias("spent_at"),
         db::raw!("to_char(t.effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')").alias("effective_at"),
         db::raw!("to_char(t.effective_at AT TIME ZONE {timezone}, 'YYYY-MM-DD')").alias("local_date"),
+        db::raw!("a.id IS NOT NULL").alias("has_attachment"),
         col("c.id").alias("category_id"),
         col("c.key").alias("category_key"),
         col("c.name").alias("category_name"),
@@ -59,6 +63,7 @@ fn base_list_query(user_id: Uuid, timezone: &str) -> Builder {
             "categories as c",
             col("c.user_id").eq(col("t.user_id")) & col("c.id").eq(col("t.category_id")),
         )
+        .left_join("attachments as a", col("a.transaction_id").eq(col("t.id")))
         .select(select)
         .filter(col("t.user_id").eq(user_id))
         .filter(col("t.deleted_at").is_null())
@@ -125,7 +130,7 @@ pub async fn daily_totals_for_days(
     query.group_by(["local_date"]).get::<DailyTotal>().await
 }
 
-pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<TransactionDetail>> {
+pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<TransactionDetailRow>> {
     db::query!(
         "SELECT
             t.id,
@@ -203,14 +208,24 @@ pub async fn soft_delete(user_id: Uuid, id: Uuid) -> laravel::Result<u64> {
     .await
 }
 
-pub async fn purge_expired_trash(user_id: Uuid) -> laravel::Result<u64> {
-    db::query!(
-        "DELETE FROM transactions
-        WHERE user_id = {user_id}
-          AND deleted_at IS NOT NULL
-          AND deleted_at <= now() - interval '7 days'"
-    )
-    .delete()
+/// Hard-deletes expired (>7 day) trash rows atomically and returns their attachment `blob_key`s
+/// so storage objects can be removed after commit (FR-TX-07, FR-AT-06, BR-06).
+pub async fn purge_expired_trash_returning_blob_keys(user_id: Uuid) -> laravel::Result<Vec<String>> {
+    db::transaction(async |_tx| {
+        let targets: Vec<HardDeleteTarget> = db::query!(
+            "SELECT t.id, a.blob_key
+            FROM transactions t
+            LEFT JOIN attachments a ON a.transaction_id = t.id
+            WHERE t.user_id = {user_id}
+              AND t.deleted_at IS NOT NULL
+              AND t.deleted_at <= now() - interval '7 days'
+            FOR UPDATE OF t"
+        )
+        .select_as()
+        .await?;
+
+        delete_locked_targets(user_id, targets).await
+    })
     .await
 }
 
@@ -254,20 +269,77 @@ pub async fn restore(user_id: Uuid, id: Uuid) -> laravel::Result<u64> {
     .await
 }
 
-pub async fn hard_delete_one(user_id: Uuid, id: Uuid) -> laravel::Result<u64> {
-    db::query!(
-        "DELETE FROM transactions
-        WHERE id = {id} AND user_id = {user_id} AND deleted_at IS NOT NULL"
-    )
-    .delete()
+/// Hard-deletes a single trashed transaction owned by `user_id`.
+/// Returns `Ok(None)` if no matching trashed row exists, or `Ok(Some(optional_blob_key))` if deleted.
+pub async fn hard_delete_one_returning_blob_key(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Option<String>>> {
+    db::transaction(async |_tx| {
+        let Some(target) = db::query!(
+            "SELECT t.id, a.blob_key
+            FROM transactions t
+            LEFT JOIN attachments a ON a.transaction_id = t.id
+            WHERE t.id = {id}
+              AND t.user_id = {user_id}
+              AND t.deleted_at IS NOT NULL
+            FOR UPDATE OF t"
+        )
+        .select_one_as::<HardDeleteTarget>()
+        .await?
+        else {
+            return Ok(None);
+        };
+
+        db::query!(
+            "DELETE FROM transactions
+            WHERE id = {id} AND user_id = {user_id} AND deleted_at IS NOT NULL"
+        )
+        .delete()
+        .await?;
+
+        Ok(Some(target.blob_key))
+    })
     .await
 }
 
-pub async fn empty_trash(user_id: Uuid) -> laravel::Result<u64> {
-    db::query!(
-        "DELETE FROM transactions
-        WHERE user_id = {user_id} AND deleted_at IS NOT NULL"
-    )
-    .delete()
+/// Hard-deletes all trashed transactions owned by `user_id` atomically and returns their `blob_key`s.
+pub async fn empty_trash_returning_blob_keys(user_id: Uuid) -> laravel::Result<Vec<String>> {
+    db::transaction(async |_tx| {
+        let targets: Vec<HardDeleteTarget> = db::query!(
+            "SELECT t.id, a.blob_key
+            FROM transactions t
+            LEFT JOIN attachments a ON a.transaction_id = t.id
+            WHERE t.user_id = {user_id}
+              AND t.deleted_at IS NOT NULL
+            FOR UPDATE OF t"
+        )
+        .select_as()
+        .await?;
+
+        delete_locked_targets(user_id, targets).await
+    })
     .await
+}
+
+async fn delete_locked_targets(user_id: Uuid, targets: Vec<HardDeleteTarget>) -> laravel::Result<Vec<String>> {
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut ids = Vec::with_capacity(targets.len());
+    let mut blob_keys = Vec::new();
+    for target in targets {
+        ids.push(target.id);
+        if let Some(blob_key) = target.blob_key {
+            blob_keys.push(blob_key);
+        }
+    }
+
+    for chunk in ids.chunks(DELETE_CHUNK_SIZE) {
+        db::table("transactions")
+            .filter(col("user_id").eq(user_id))
+            .filter(col("id").is_in(chunk))
+            .delete()
+            .await?;
+    }
+
+    Ok(blob_keys)
 }
