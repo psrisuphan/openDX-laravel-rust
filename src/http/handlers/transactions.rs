@@ -6,7 +6,11 @@ use laravel::str::Uuid;
 
 use crate::auth::model::User;
 use crate::reports::period::PeriodQueryInput;
-use crate::transactions::service;
+use crate::transactions::service::{self, TransactionWriteInput};
+
+fn flatten_tag_inputs(raw: Vec<Option<String>>) -> Vec<String> {
+    raw.into_iter().map(Option::unwrap_or_default).collect()
+}
 
 #[laravel::query]
 pub struct TransactionsQuery {
@@ -110,19 +114,17 @@ pub async fn store(
     user: Authenticated<User>,
     Valid(input): Valid<CreateTransactionInput>,
 ) -> laravel::Result<Redirect> {
-    let tags: Vec<String> = input.tags.into_iter().map(Option::unwrap_or_default).collect();
-    service::create(
-        user.id,
-        input.title.as_deref().unwrap_or_default(),
-        input.amount.as_deref().unwrap_or_default(),
-        input.category_id.as_deref().unwrap_or_default(),
-        input.spent_at.as_deref().unwrap_or_default(),
-        input.note.as_deref(),
-        input.payment_method.as_deref(),
-        &tags,
-        input.attachment.as_ref(),
-    )
-    .await?;
+    let tags = flatten_tag_inputs(input.tags);
+    let write = TransactionWriteInput {
+        title: input.title.as_deref().unwrap_or_default(),
+        amount: input.amount.as_deref().unwrap_or_default(),
+        category_id: input.category_id.as_deref().unwrap_or_default(),
+        spent_at: input.spent_at.as_deref().unwrap_or_default(),
+        note: input.note.as_deref(),
+        payment_method: input.payment_method.as_deref(),
+        tags: &tags,
+    };
+    service::create(user.id, &write, input.attachment.as_ref()).await?;
     Ok(Redirect::to("/transactions"))
 }
 
@@ -155,18 +157,21 @@ pub async fn update(
     Params(id): Params<Uuid>,
     Valid(input): Valid<UpdateTransactionInput>,
 ) -> laravel::Result<Redirect> {
-    let tags: Vec<String> = input.tags.into_iter().map(Option::unwrap_or_default).collect();
+    let tags = flatten_tag_inputs(input.tags);
+    let write = TransactionWriteInput {
+        title: input.title.as_deref().unwrap_or_default(),
+        amount: input.amount.as_deref().unwrap_or_default(),
+        category_id: input.category_id.as_deref().unwrap_or_default(),
+        spent_at: input.spent_at.as_deref().unwrap_or_default(),
+        note: input.note.as_deref(),
+        payment_method: input.payment_method.as_deref(),
+        tags: &tags,
+    };
     service::update(
         user.id,
         id,
         input.version.as_deref().unwrap_or_default(),
-        input.title.as_deref().unwrap_or_default(),
-        input.amount.as_deref().unwrap_or_default(),
-        input.category_id.as_deref().unwrap_or_default(),
-        input.spent_at.as_deref().unwrap_or_default(),
-        input.note.as_deref(),
-        input.payment_method.as_deref(),
-        &tags,
+        &write,
         input.attachment.as_ref(),
         input.remove_attachment,
     )

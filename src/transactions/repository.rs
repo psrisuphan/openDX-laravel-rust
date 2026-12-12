@@ -5,7 +5,9 @@ use laravel::time::Timestamp;
 
 use crate::reports::period::DateRange;
 
-use super::model::{DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem};
+use super::model::{
+    DailyTotal, HardDeleteTarget, TransactionDetailRow, TransactionListRow, TrashItem, ValidatedTransaction,
+};
 use super::search::like_contains_pattern;
 
 /// Number of transactions loaded per infinite-scroll page (FR-TX-10).
@@ -189,18 +191,15 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Option<Tran
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn create(
-    user_id: Uuid,
-    category_id: Uuid,
-    title: &str,
-    amount: &str,
-    note: Option<&str>,
-    payment_method: Option<&str>,
-    tags: &[String],
-    spent_at: &str,
-) -> laravel::Result<Uuid> {
+pub async fn create(user_id: Uuid, tx: &ValidatedTransaction) -> laravel::Result<Uuid> {
     let id = laravel::str::uuid7();
+    let category_id = tx.category_id;
+    let title = tx.title.as_str();
+    let amount = tx.amount.as_str();
+    let note = tx.note.as_deref();
+    let payment_method = tx.payment_method.as_deref();
+    let tags = tx.tags.as_slice();
+    let spent_at = tx.spent_at.as_str();
     db::query!(
         "INSERT INTO transactions (id, user_id, category_id, title, amount, note, payment_method, tags, spent_at, created_at, updated_at)
         VALUES (
@@ -222,19 +221,19 @@ pub async fn create(
     Ok(id)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn update_with_version(
     user_id: Uuid,
     id: Uuid,
     version: &str,
-    category_id: Uuid,
-    title: &str,
-    amount: &str,
-    note: Option<&str>,
-    payment_method: Option<&str>,
-    tags: &[String],
-    spent_at: &str,
+    tx: &ValidatedTransaction,
 ) -> laravel::Result<u64> {
+    let category_id = tx.category_id;
+    let title = tx.title.as_str();
+    let amount = tx.amount.as_str();
+    let note = tx.note.as_deref();
+    let payment_method = tx.payment_method.as_deref();
+    let tags = tx.tags.as_slice();
+    let spent_at = tx.spent_at.as_str();
     db::query!(
         "UPDATE transactions SET
             category_id = {category_id},

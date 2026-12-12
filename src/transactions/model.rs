@@ -155,6 +155,17 @@ pub struct TransactionDetail {
     pub category_is_hidden: bool,
 }
 
+/// Validated write fields ready for persistence in `transactions`.
+pub struct ValidatedTransaction {
+    pub title: String,
+    pub amount: String,
+    pub category_id: Uuid,
+    pub spent_at: String,
+    pub note: Option<String>,
+    pub payment_method: Option<String>,
+    pub tags: Vec<String>,
+}
+
 /// Transaction ID + optional attachment key locked prior to a Trash hard-delete.
 #[derive(db::FromRow)]
 pub struct HardDeleteTarget {

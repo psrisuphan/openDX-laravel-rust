@@ -17,13 +17,15 @@ use crate::{attachments, categories};
 
 use super::{
     amount,
-    model::{TransactionDetail, TransactionListItem, TrashItem},
+    model::{TransactionDetail, TransactionListItem, TrashItem, ValidatedTransaction},
     repository,
     search::{self, SearchState, TagFilterState},
     tags, timestamp,
 };
 
 const VERSION_CONFLICT_MESSAGE: &str = "This transaction was modified elsewhere. Reload the page and try again.";
+/// Maximum Unicode character length of a payment method (FR-VA-04, FR-PM-01).
+pub const MAX_PAYMENT_METHOD_CHARS: usize = 50;
 
 enum UpdateTxOutcome {
     Conflict,
@@ -36,14 +38,14 @@ struct UploadedAttachment {
     height: i32,
 }
 
-pub struct ValidatedTransaction {
-    pub title: String,
-    pub amount: String,
-    pub category_id: Uuid,
-    pub spent_at: String,
-    pub note: Option<String>,
-    pub payment_method: Option<String>,
-    pub tags: Vec<String>,
+pub struct TransactionWriteInput<'a> {
+    pub title: &'a str,
+    pub amount: &'a str,
+    pub category_id: &'a str,
+    pub spent_at: &'a str,
+    pub note: Option<&'a str>,
+    pub payment_method: Option<&'a str>,
+    pub tags: &'a [String],
 }
 
 pub struct TransactionsListContext {
@@ -199,30 +201,12 @@ async fn save_attachment_row(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn create(
     user_id: Uuid,
-    title: &str,
-    raw_amount: &str,
-    raw_category_id: &str,
-    spent_at: &str,
-    note: Option<&str>,
-    payment_method: Option<&str>,
-    raw_tags: &[String],
+    input: &TransactionWriteInput<'_>,
     attachment: Option<&UploadedFile>,
 ) -> laravel::Result<Uuid> {
-    let valid = validate(
-        user_id,
-        title,
-        raw_amount,
-        raw_category_id,
-        spent_at,
-        note,
-        payment_method,
-        raw_tags,
-        None,
-    )
-    .await?;
+    let valid = validate(user_id, input, None).await?;
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
         None => None,
@@ -242,17 +226,7 @@ pub async fn create(
     };
 
     let result = db::transaction(async |_tx| {
-        let tx_id = repository::create(
-            user_id,
-            valid.category_id,
-            &valid.title,
-            &valid.amount,
-            valid.note.as_deref(),
-            valid.payment_method.as_deref(),
-            &valid.tags,
-            &valid.spent_at,
-        )
-        .await?;
+        let tx_id = repository::create(user_id, &valid).await?;
 
         if let Some(ref uploaded) = uploaded {
             save_attachment_row(user_id, tx_id, uploaded).await?;
@@ -272,18 +246,11 @@ pub async fn create(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn update(
     user_id: Uuid,
     id: Uuid,
     version: &str,
-    title: &str,
-    raw_amount: &str,
-    raw_category_id: &str,
-    spent_at: &str,
-    note: Option<&str>,
-    payment_method: Option<&str>,
-    raw_tags: &[String],
+    input: &TransactionWriteInput<'_>,
     attachment: Option<&UploadedFile>,
     remove_attachment: bool,
 ) -> laravel::Result<()> {
@@ -296,18 +263,7 @@ pub async fn update(
         invalid!(version => VERSION_CONFLICT_MESSAGE);
     }
 
-    let valid = validate(
-        user_id,
-        title,
-        raw_amount,
-        raw_category_id,
-        spent_at,
-        note,
-        payment_method,
-        raw_tags,
-        Some(existing.category_id),
-    )
-    .await?;
+    let valid = validate(user_id, input, Some(existing.category_id)).await?;
 
     let validated_image = match attachment {
         Some(file) => Some(attachments::service::validate_upload(file).await?),
@@ -333,19 +289,7 @@ pub async fn update(
     };
 
     let outcome = db::transaction(async |_tx| {
-        let updated = repository::update_with_version(
-            user_id,
-            id,
-            version,
-            valid.category_id,
-            &valid.title,
-            &valid.amount,
-            valid.note.as_deref(),
-            valid.payment_method.as_deref(),
-            &valid.tags,
-            &valid.spent_at,
-        )
-        .await?;
+        let updated = repository::update_with_version(user_id, id, version, &valid).await?;
 
         if updated == 0 {
             return Ok(UpdateTxOutcome::Conflict);
@@ -439,19 +383,24 @@ pub async fn empty_trash(user_id: Uuid) -> laravel::Result<()> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Validates and trims an optional free-text payment method (FR-PM-01, FR-VA-04).
+/// Shared with Phase 6 recurring rules. Blank input normalizes to `Ok(None)`.
+pub fn validate_payment_method(raw: Option<&str>) -> Result<Option<String>, &'static str> {
+    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > MAX_PAYMENT_METHOD_CHARS {
+        return Err("Enter a payment method up to 50 characters.");
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 async fn validate(
     user_id: Uuid,
-    raw_title: &str,
-    raw_amount: &str,
-    raw_category_id: &str,
-    raw_spent_at: &str,
-    raw_note: Option<&str>,
-    raw_payment_method: Option<&str>,
-    raw_tags: &[String],
+    input: &TransactionWriteInput<'_>,
     current_category_id: Option<Uuid>,
 ) -> laravel::Result<ValidatedTransaction> {
-    let title = raw_title.trim();
+    let title = input.title.trim();
     let title_len = title.chars().count();
     if title_len == 0 {
         invalid!(title => "Enter a title.");
@@ -460,12 +409,12 @@ async fn validate(
         invalid!(title => "Enter a title up to 100 characters.");
     }
 
-    let amount = match amount::parse_canonical(raw_amount) {
+    let amount = match amount::parse_canonical(input.amount) {
         Ok(canonical) => canonical,
         Err(message) => invalid!(amount => message),
     };
 
-    let Ok(category_id) = Uuid::parse_str(raw_category_id.trim()) else {
+    let Ok(category_id) = Uuid::parse_str(input.category_id.trim()) else {
         invalid!(category_id => "Choose a valid category.");
     };
 
@@ -478,24 +427,24 @@ async fn validate(
         invalid!(category_id => "Choose an active category.");
     }
 
-    let spent_at = raw_spent_at.trim();
+    let spent_at = input.spent_at.trim();
     if !timestamp::is_valid(spent_at) {
         invalid!(spent_at => "Enter a valid date and time.");
     }
 
-    let note = raw_note.map(str::trim).filter(|n| !n.is_empty());
+    let note = input.note.map(str::trim).filter(|n| !n.is_empty());
     if let Some(note_text) = note
         && note_text.chars().count() > 1000
     {
         invalid!(note => "Enter a note up to 1,000 characters.");
     }
 
-    let payment_method = match tags::validate_payment_method(raw_payment_method) {
+    let payment_method = match validate_payment_method(input.payment_method) {
         Ok(value) => value,
         Err(message) => invalid!(payment_method => message),
     };
 
-    let tags = match tags::validate_tags(raw_tags) {
+    let tags = match tags::validate_tags(input.tags) {
         Ok(value) => value,
         Err(message) => invalid!(tags => message),
     };
@@ -509,4 +458,26 @@ async fn validate(
         payment_method,
         tags,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_payment_method_bounds() {
+        assert_eq!(validate_payment_method(None), Ok(None));
+        assert_eq!(validate_payment_method(Some("")), Ok(None));
+        assert_eq!(validate_payment_method(Some("   \t ")), Ok(None));
+        assert_eq!(
+            validate_payment_method(Some("  PromptPay  ")),
+            Ok(Some("PromptPay".to_owned()))
+        );
+
+        let exact = "ก".repeat(MAX_PAYMENT_METHOD_CHARS);
+        assert_eq!(validate_payment_method(Some(&exact)), Ok(Some(exact)));
+
+        let too_long = "ก".repeat(MAX_PAYMENT_METHOD_CHARS + 1);
+        assert!(validate_payment_method(Some(&too_long)).is_err());
+    }
 }
