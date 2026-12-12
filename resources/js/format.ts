@@ -5,7 +5,7 @@ import type { Locale } from './i18n';
  * Thai uses Gregorian (CE) years with Western digits (`th-TH-u-ca-gregory-nu-latn`) so displayed
  * dates align with ISO `YYYY-MM-DD` inputs and URLs; English uses `en-US`.
  */
-export function intlLocale(locale: Locale = 'en'): string {
+export function intlLocale(locale: Locale): string {
     return locale === 'th' ? 'th-TH-u-ca-gregory-nu-latn' : 'en-US';
 }
 
@@ -26,7 +26,7 @@ const thbFormatters: Record<Locale, Intl.NumberFormat> = {
     }),
 };
 
-export function formatThb(amount: string, locale: Locale = 'en'): string {
+export function formatThb(amount: string, locale: Locale): string {
     const parsed = Number(amount);
     if (Number.isNaN(parsed)) {
         return `฿${amount}`;
@@ -45,7 +45,7 @@ export function utcMillis(year: number, monthIndex: number, day: number, hours =
     return date.getTime();
 }
 
-export function formatDateHeading(localDate: string, locale: Locale = 'en'): string {
+export function formatDateHeading(localDate: string, locale: Locale): string {
     const [year, month, day] = localDate.split('-').map(Number);
     if (!year || !month || !day) {
         return localDate;
@@ -60,7 +60,7 @@ export function formatDateHeading(localDate: string, locale: Locale = 'en'): str
     }).format(date);
 }
 
-export function formatDateShort(localDate: string, locale: Locale = 'en'): string {
+export function formatDateShort(localDate: string, locale: Locale): string {
     const [year, month, day] = localDate.split('-').map(Number);
     if (!year || !month || !day) {
         return localDate;
@@ -74,7 +74,7 @@ export function formatDateShort(localDate: string, locale: Locale = 'en'): strin
     }).format(date);
 }
 
-export function formatDateTime(isoUtc: string, timezone: string, locale: Locale = 'en'): string {
+export function formatDateTime(isoUtc: string, timezone: string, locale: Locale): string {
     const date = new Date(isoUtc);
     if (Number.isNaN(date.getTime())) {
         return isoUtc;
@@ -89,7 +89,7 @@ export function formatDateTime(isoUtc: string, timezone: string, locale: Locale 
     }).format(date);
 }
 
-export function formatTimeOnly(isoUtc: string, timezone: string, locale: Locale = 'en'): string {
+export function formatTimeOnly(isoUtc: string, timezone: string, locale: Locale): string {
     const date = new Date(isoUtc);
     if (Number.isNaN(date.getTime())) {
         return '';

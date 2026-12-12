@@ -78,7 +78,7 @@ export function buildPeriodHref(basePath: string, filters: PeriodFilters): strin
     return `${basePath}?${params.toString()}`;
 }
 
-export function validateCustomRange(from: string, to: string, locale: Locale = 'en'): string | null {
+export function validateCustomRange(from: string, to: string, locale: Locale): string | null {
     if (!from.trim() || !to.trim()) {
         return translate(locale, 'validation.period.missingBounds');
     }
@@ -96,7 +96,7 @@ function parseUtcDate(localDate: string): Date | null {
     return new Date(utcMillis(year, month - 1, day));
 }
 
-export function formatPeriodRangeLabel(filters: PeriodFilters, locale: Locale = 'en'): string {
+export function formatPeriodRangeLabel(filters: PeriodFilters, locale: Locale): string {
     const start = parseUtcDate(filters.start_date);
     const end = parseUtcDate(filters.end_date);
     if (!start || !end) {
@@ -182,7 +182,7 @@ function sliceArcPath(startAngle: number, endAngle: number): string {
 export function computePieSlices(
     items: CategoryBreakdownItem[],
     defaults: DefaultCategory[],
-    locale: Locale = 'en',
+    locale: Locale,
 ): PieSlice[] {
     const amounts = items.map((item) => Math.max(0, Number(item.total) || 0));
     const grandTotal = amounts.reduce((sum, value) => sum + value, 0);

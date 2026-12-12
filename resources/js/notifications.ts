@@ -17,6 +17,6 @@ export function notificationsBadgeLabel(count: number | null | undefined): strin
     return count > 99 ? '99+' : String(count);
 }
 
-export function notificationAutoPaidLabel(dueAt: string, timezone: string, locale: Locale = 'en'): string {
+export function notificationAutoPaidLabel(dueAt: string, timezone: string, locale: Locale): string {
     return `Paid automatically on ${formatDateTime(dueAt, timezone, locale)}`;
 }

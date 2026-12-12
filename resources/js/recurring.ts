@@ -70,7 +70,7 @@ export function formatFrequency(unit: string, interval: number): string {
 
 export function formatScheduleSummary(
     rule: Pick<RecurringRuleItem, 'start_date' | 'end_date'>,
-    locale: Locale = 'en',
+    locale: Locale,
 ): string {
     const start = formatDateShort(rule.start_date, locale);
     return rule.end_date

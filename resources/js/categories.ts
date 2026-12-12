@@ -43,7 +43,7 @@ export function categoryColorHex(color: string): string {
 export function categoryLabel(
     category: Pick<Category, 'key' | 'name'>,
     defaults: DefaultCategory[],
-    locale: Locale = 'en',
+    locale: Locale,
 ): string {
     if (category.name !== null) {
         return category.name;
@@ -68,7 +68,7 @@ export function findHiddenCategoryByName(
     categories: Category[],
     defaults: DefaultCategory[],
     rawName: string,
-    locale: Locale = 'en',
+    locale: Locale,
 ): Category | undefined {
     const normalized = rawName.trim().toLowerCase();
     if (!normalized) {

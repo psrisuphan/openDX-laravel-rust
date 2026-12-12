@@ -16,14 +16,14 @@ const HEIC_EXTENSIONS = new Set(['heic', 'heif']);
 /** Shown when the server rejects the request body before validation (HTTP 413 from LimitUploads). */
 export const UPLOAD_TOO_LARGE_MESSAGE = 'Attachment must not exceed 2 MB.';
 
-export function uploadTooLargeMessage(locale: Locale = 'en'): string {
+export function uploadTooLargeMessage(locale: Locale): string {
     return translate(locale, 'validation.attachment.tooLarge');
 }
 
 export class AttachmentValidationError extends Error {
     readonly messageKey: MessageKey;
 
-    constructor(messageKey: MessageKey, locale: Locale = 'en') {
+    constructor(messageKey: MessageKey, locale: Locale) {
         super(translate(locale, messageKey));
         this.name = 'AttachmentValidationError';
         this.messageKey = messageKey;
@@ -38,7 +38,7 @@ export class AttachmentValidationError extends Error {
 export function handleUploadTooLarge(
     response: { status: number },
     setAttachmentError: (message: string) => void,
-    locale: Locale = 'en',
+    locale: Locale,
 ): false | undefined {
     if (response.status !== 413) {
         return undefined;
@@ -185,7 +185,7 @@ function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<B
  * Validates, resizes to at most 1600 px on the longest edge, converts to ~80% JPEG, and strips
  * EXIF/GPS metadata via canvas re-encoding before upload (FR-AT-01, FR-AT-03, FR-AT-07, NFR-07).
  */
-export async function prepareAttachmentImage(file: File, locale: Locale = 'en'): Promise<PreparedAttachment> {
+export async function prepareAttachmentImage(file: File, locale: Locale): Promise<PreparedAttachment> {
     if (file.size === 0) {
         throw new AttachmentValidationError('validation.attachment.empty', locale);
     }

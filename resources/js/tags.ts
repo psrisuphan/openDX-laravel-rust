@@ -20,7 +20,7 @@ export function tagsEqualIgnoreCase(a: string, b: string | null | undefined): bo
     return a.toLowerCase() === b.toLowerCase();
 }
 
-export function addTag(tags: string[], rawInput: string, locale: Locale = 'en'): TagMutationResult {
+export function addTag(tags: string[], rawInput: string, locale: Locale): TagMutationResult {
     const trimmed = rawInput.trim();
     if (trimmed.length === 0) {
         return { tags, error: translate(locale, 'validation.tags.empty') };
@@ -41,7 +41,7 @@ export function addTag(tags: string[], rawInput: string, locale: Locale = 'en'):
  * Commits any pending text typed in the tag input before submitting the form so users do not lose
  * a tag they forgot to press Enter on. Blank input leaves `tags` unchanged.
  */
-export function commitPendingTag(tags: string[], pendingInput: string, locale: Locale = 'en'): TagMutationResult {
+export function commitPendingTag(tags: string[], pendingInput: string, locale: Locale): TagMutationResult {
     if (pendingInput.trim().length === 0) {
         return { tags, error: null };
     }
@@ -75,7 +75,7 @@ export function toggleTagFilter(activeTag: string | null, clickedTag: string): s
     return tagsEqualIgnoreCase(clickedTag, activeTag) ? null : clickedTag;
 }
 
-export function paymentMethodHint(raw: string, locale: Locale = 'en'): string | null {
+export function paymentMethodHint(raw: string, locale: Locale): string | null {
     const trimmed = raw.trim();
     if (unicodeCharCount(trimmed) > MAX_PAYMENT_METHOD_CHARS) {
         return translate(locale, 'validation.paymentMethod.tooLong', { max: MAX_PAYMENT_METHOD_CHARS });

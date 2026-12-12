@@ -136,7 +136,7 @@ export interface TransactionFormState {
 export function transactionCategoryLabel(
     item: TransactionCategoryRef,
     defaults: DefaultCategory[],
-    locale: Locale = 'en',
+    locale: Locale,
 ): string {
     return categoryLabel({ key: item.category_key, name: item.category_name }, defaults, locale);
 }
@@ -160,7 +160,12 @@ export function groupTransactionsByDay(transactions: TransactionListItem[]): Tra
     return groups;
 }
 
-export function searchValidationHint(raw: string, locale: Locale = 'en'): string | null {
+export function isValidSearchTerm(raw: string): boolean {
+    const length = unicodeCharCount(raw.trim());
+    return length >= MIN_SEARCH_CHARS && length <= MAX_SEARCH_CHARS;
+}
+
+export function searchValidationHint(raw: string, locale: Locale): string | null {
     const trimmed = raw.trim();
     const length = unicodeCharCount(trimmed);
     if (length === 0) {
@@ -207,7 +212,7 @@ export function effectiveSearchForTagAction(queryText: string, searchQuery: stri
     if (trimmed.length === 0) {
         return '';
     }
-    if (searchValidationHint(trimmed) === null) {
+    if (isValidSearchTerm(trimmed)) {
         return trimmed;
     }
     return isSearching ? searchQuery : '';
@@ -331,7 +336,7 @@ export function transactionEditButtonClass(canConfirmPayment: boolean): string {
 
 export function pendingDueDate(
     item: Pick<PendingTransactionItem, 'occurrence_date' | 'due_local_date'>,
-    locale: Locale = 'en',
+    locale: Locale,
 ): string {
     return formatDateShort(item.occurrence_date ?? item.due_local_date, locale);
 }
@@ -349,7 +354,7 @@ export function transactionPrimaryTimeLabel(detail: Pick<TransactionDetail, 'is_
 export function transactionPrimaryTimeValue(
     detail: Pick<TransactionDetail, 'is_pending' | 'occurrence_date' | 'effective_at'>,
     timezone: string,
-    locale: Locale = 'en',
+    locale: Locale,
 ): string {
     if (detail.is_pending && detail.occurrence_date) {
         return formatDateHeading(detail.occurrence_date, locale);
@@ -360,7 +365,7 @@ export function transactionPrimaryTimeValue(
 export function transactionOriginalDueValue(
     detail: Pick<TransactionDetail, 'occurrence_date' | 'due_at'>,
     timezone: string,
-    locale: Locale = 'en',
+    locale: Locale,
 ): string {
     if (detail.occurrence_date) {
         return formatDateHeading(detail.occurrence_date, locale);
