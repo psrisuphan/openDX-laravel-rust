@@ -160,6 +160,30 @@ pub async fn find_active(user_id: Uuid, id: Uuid) -> laravel::Result<Transaction
     Ok(item.into_detail(attachment))
 }
 
+/// Writes the attachment row inside the caller's DB transaction. A missing row (the transaction is
+/// no longer active or owned by the user) is an error, so the caller rolls back and deletes the
+/// uploaded object instead of saving the transaction without its receipt.
+async fn save_attachment_row(
+    user_id: Uuid,
+    transaction_id: Uuid,
+    uploaded: &UploadedAttachment,
+) -> laravel::Result<()> {
+    let written = attachments::repository::upsert(
+        user_id,
+        transaction_id,
+        &uploaded.blob_key,
+        uploaded.width,
+        uploaded.height,
+    )
+    .await?;
+    if written.is_none() {
+        return Err(laravel::Error::msg(
+            "attachment row was not written for an active transaction",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create(
     user_id: Uuid,
     title: &str,
@@ -200,8 +224,7 @@ pub async fn create(
         .await?;
 
         if let Some(ref uploaded) = uploaded {
-            attachments::repository::upsert(user_id, tx_id, &uploaded.blob_key, uploaded.width, uploaded.height)
-                .await?;
+            save_attachment_row(user_id, tx_id, uploaded).await?;
         }
 
         Ok(tx_id)
@@ -295,7 +318,7 @@ pub async fn update(
         // A newly uploaded image always takes precedence over `remove_attachment`.
         let old_blob_key = if let Some(ref uploaded) = uploaded {
             let old_key = attachments::repository::find_blob_key(user_id, id).await?;
-            attachments::repository::upsert(user_id, id, &uploaded.blob_key, uploaded.width, uploaded.height).await?;
+            save_attachment_row(user_id, id, uploaded).await?;
             old_key
         } else if remove_attachment {
             attachments::repository::delete_for_transaction(user_id, id).await?
