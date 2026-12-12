@@ -2,9 +2,13 @@ use laravel::config::app::Environment;
 use laravel::config::filesystems::{DiskConfig, Filesystems};
 use laravel::storage::{self, Disk};
 use laravel::str::Uuid;
+use laravel::stream::{self, StreamExt};
 use laravel::time::ToSpan;
 
 use super::model::SIGNED_URL_TTL_MINUTES;
+
+/// Maximum storage deletes in flight when removing many receipts at once.
+const DELETE_CONCURRENCY: usize = 8;
 
 /// Generates an unguessable `{user_id}/{random_id}.jpg` key shared with the .NET edition
 /// (`shared-database.md` §4, `data-model.md`). The `.jpg` suffix ensures S3 stores the object
@@ -115,11 +119,18 @@ pub async fn delete_many_best_effort(blob_keys: &[String]) {
             return;
         }
     };
-    for blob_key in blob_keys {
-        if let Err(error) = disk.delete(blob_key).await {
-            tracing::warn!(blob_key = %blob_key, %error, "failed to delete attachment object");
-        }
-    }
+    // Bounded concurrency on the current task: an S3 delete is a network round trip, and the lazy
+    // purge runs inside login (BR-06), so deleting one key at a time would add latency per receipt.
+    stream::iter(blob_keys)
+        .for_each_concurrent(DELETE_CONCURRENCY, |blob_key| {
+            let disk = &disk;
+            async move {
+                if let Err(error) = disk.delete(blob_key).await {
+                    tracing::warn!(blob_key = %blob_key, %error, "failed to delete attachment object");
+                }
+            }
+        })
+        .await;
 }
 
 pub async fn delete_user_directory_best_effort(user_id: Uuid) {
