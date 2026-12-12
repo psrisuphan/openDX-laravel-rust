@@ -25,6 +25,7 @@ export function Workspace({ title, children }: { title: string; children: ReactN
                             <Link
                                 key={href}
                                 href={href}
+                                prefetch
                                 aria-current={isCurrentNav(url, href) ? 'page' : undefined}
                                 className="app-nav-link"
                             >

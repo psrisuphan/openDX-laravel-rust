@@ -3,7 +3,7 @@ use laravel::str::Uuid;
 
 use crate::transactions::repository::{paid_condition, pending_condition, search_condition};
 
-use super::model::PeriodTotals;
+use super::model::{CategoryBreakdownItem, PeriodTotals};
 use super::period::DateRange;
 
 #[derive(db::FromRow)]
@@ -76,6 +76,38 @@ pub async fn search_paid_totals(user_id: Uuid, term: &str) -> laravel::Result<Pe
         pending_total: "0.00".to_owned(),
         pending_count: 0,
     })
+}
+
+/// Paid spending grouped by category for the pie chart (FR-RP-04, FR-CA-06, BR-07, BR-08).
+/// Historical expenses in hidden categories remain included so slices sum to 100% of Paid spending.
+pub async fn category_breakdown(user_id: Uuid, range: &DateRange) -> laravel::Result<Vec<CategoryBreakdownItem>> {
+    let select: [Selection; 8] = [
+        col("c.id").alias("category_id"),
+        col("c.key").alias("category_key"),
+        col("c.name").alias("category_name"),
+        col("c.icon").alias("category_icon"),
+        col("c.color").alias("category_color"),
+        col("c.is_hidden").alias("category_is_hidden"),
+        db::raw!("SUM(t.amount)::text").alias("total"),
+        db::raw!("COUNT(*)").alias("transaction_count"),
+    ];
+
+    db::table("transactions as t")
+        .join(
+            "categories as c",
+            col("c.user_id").eq(col("t.user_id")) & col("c.id").eq(col("t.category_id")),
+        )
+        .select(select)
+        .filter(col("t.user_id").eq(user_id))
+        .filter(col("t.deleted_at").is_null())
+        .filter(paid_condition())
+        .filter(col("t.effective_at").ge(range.start_utc))
+        .filter(col("t.effective_at").lt(range.end_utc))
+        .group_by(["c.id", "c.key", "c.name", "c.icon", "c.color", "c.is_hidden"])
+        .order_by(db::raw!("SUM(t.amount)").desc())
+        .order_by(col("c.id").asc())
+        .get::<CategoryBreakdownItem>()
+        .await
 }
 
 fn empty_aggregate() -> AmountAggregate {

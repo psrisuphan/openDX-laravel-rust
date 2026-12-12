@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import {
     formatPeriodRangeLabel,
     PERIOD_OPTIONS,
@@ -21,6 +21,13 @@ export function PeriodFilterBar({ filters, error, busy = false, onSelect }: Peri
     const [from, setFrom] = useState(filters.start_date);
     const [to, setTo] = useState(filters.end_date);
     const [clientError, setClientError] = useState<string | null>(null);
+
+    useEffect(() => {
+        setCustomOpen(filters.period === 'custom');
+        setFrom(filters.start_date);
+        setTo(filters.end_date);
+        setClientError(null);
+    }, [filters.period, filters.start_date, filters.end_date]);
 
     const activePeriod: PeriodKind = customOpen ? 'custom' : filters.period;
     const rangeLabel = formatPeriodRangeLabel(filters);

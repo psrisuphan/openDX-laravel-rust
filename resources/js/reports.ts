@@ -1,3 +1,5 @@
+import { categoryColorHex, categoryLabel, type DefaultCategory } from './categories';
+
 export type PeriodKind = 'day' | 'week' | 'month' | 'custom';
 
 export interface PeriodFilters {
@@ -124,4 +126,93 @@ export function formatPeriodRangeLabel(filters: PeriodFilters): string {
         timeZone: 'UTC',
     });
     return `${fmt.format(start)} – ${fmt.format(end)}`;
+}
+
+export interface CategoryBreakdownItem {
+    category_id: string;
+    category_key: string | null;
+    category_name: string | null;
+    category_icon: string;
+    category_color: string;
+    category_is_hidden: boolean;
+    total: string;
+    transaction_count: number;
+}
+
+export interface PieSlice {
+    categoryId: string;
+    label: string;
+    isHidden: boolean;
+    colorHex: string;
+    total: string;
+    transactionCount: number;
+    percentageLabel: string;
+    isFullCircle: boolean;
+    pathData: string;
+}
+
+const PIE_CENTER = 100;
+const PIE_RADIUS = 90;
+
+function polarToCartesian(angleDegrees: number): { x: number; y: number } {
+    const radians = ((angleDegrees - 90) * Math.PI) / 180;
+    return {
+        x: PIE_CENTER + PIE_RADIUS * Math.cos(radians),
+        y: PIE_CENTER + PIE_RADIUS * Math.sin(radians),
+    };
+}
+
+function sliceArcPath(startAngle: number, endAngle: number): string {
+    const start = polarToCartesian(startAngle);
+    const end = polarToCartesian(endAngle);
+    const largeArc = endAngle - startAngle > 180 ? 1 : 0;
+    return [
+        `M ${PIE_CENTER} ${PIE_CENTER}`,
+        `L ${start.x.toFixed(3)} ${start.y.toFixed(3)}`,
+        `A ${PIE_RADIUS} ${PIE_RADIUS} 0 ${largeArc} 1 ${end.x.toFixed(3)} ${end.y.toFixed(3)}`,
+        'Z',
+    ].join(' ');
+}
+
+/** Converts category spending breakdown into SVG pie geometry and labels (FR-RP-04, FR-CA-06). */
+export function computePieSlices(items: CategoryBreakdownItem[], defaults: DefaultCategory[]): PieSlice[] {
+    const amounts = items.map((item) => Math.max(0, Number(item.total) || 0));
+    const grandTotal = amounts.reduce((sum, value) => sum + value, 0);
+    if (grandTotal <= 0) {
+        return [];
+    }
+
+    let currentAngle = 0;
+    const activeCount = amounts.filter((value) => value > 0).length;
+
+    return items
+        .map((item, index) => {
+            const amount = amounts[index];
+            if (amount <= 0) {
+                return null;
+            }
+            const ratio = amount / grandTotal;
+            const sweep = ratio * 360;
+            const startAngle = currentAngle;
+            const endAngle = currentAngle + sweep;
+            currentAngle = endAngle;
+            const isFullCircle = activeCount === 1 || sweep >= 359.999;
+
+            return {
+                categoryId: item.category_id,
+                label: categoryLabel({ key: item.category_key, name: item.category_name }, defaults),
+                isHidden: item.category_is_hidden,
+                colorHex: categoryColorHex(item.category_color),
+                total: item.total,
+                transactionCount: item.transaction_count,
+                percentageLabel: `${(ratio * 100).toFixed(1)}%`,
+                isFullCircle,
+                pathData: isFullCircle ? '' : sliceArcPath(startAngle, endAngle),
+            };
+        })
+        .filter((slice): slice is PieSlice => slice !== null);
+}
+
+export function summaryCountLabel(count: number): string {
+    return count === 1 ? '1 expense' : `${count} expenses`;
 }

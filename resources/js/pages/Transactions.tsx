@@ -7,6 +7,7 @@ import { PeriodFilterBar } from '../components/PeriodFilterBar';
 import { Workspace } from '../components/Workspace';
 import { formatDateHeading, formatThb, formatTimeOnly } from '../format';
 import {
+    buildPeriodHref,
     formatPeriodRangeLabel,
     periodSelectionFromFilters,
     type PeriodFilters,
@@ -50,6 +51,10 @@ export default function Transactions({
 }: Props) {
     const [queryText, setQueryText] = useState(searchQuery);
     const [reloading, setReloading] = useState(false);
+
+    useEffect(() => {
+        setQueryText(searchQuery);
+    }, [searchQuery]);
 
     const dayGroups = groupTransactionsByDay(transactions.data);
     const localSearchHint = searchValidationHint(queryText);
@@ -147,7 +152,14 @@ export default function Transactions({
                         {isSearching ? ' · Daily headers show matching totals for each day' : ''}
                     </p>
                 </div>
-                <p className="text-2xl font-semibold tabular-nums">{formatThb(totals.paid_total)}</p>
+                <div className="flex flex-wrap items-center gap-4">
+                    <p className="text-2xl font-semibold tabular-nums">{formatThb(totals.paid_total)}</p>
+                    {!isSearching && (
+                        <Link href={buildPeriodHref('/summary', filters)} className="btn">
+                            View summary
+                        </Link>
+                    )}
+                </div>
             </div>
 
             {dayGroups.length === 0 ? (

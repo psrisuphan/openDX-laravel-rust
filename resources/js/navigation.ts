@@ -5,6 +5,7 @@ export interface NavLink {
 
 export const NAV_LINKS: NavLink[] = [
     { href: '/transactions', label: 'Transactions' },
+    { href: '/summary', label: 'Summary' },
     { href: '/categories', label: 'Categories' },
     { href: '/trash', label: 'Trash' },
     { href: '/account', label: 'Account' },
