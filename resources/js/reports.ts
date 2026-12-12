@@ -1,4 +1,5 @@
 import { categoryColorHex, categoryLabel, type DefaultCategory } from './categories';
+import { utcMillis } from './format';
 
 export type PeriodKind = 'day' | 'week' | 'month' | 'custom';
 
@@ -91,7 +92,7 @@ function parseUtcDate(localDate: string): Date | null {
     if (!year || !month || !day) {
         return null;
     }
-    return new Date(Date.UTC(year, month - 1, day));
+    return new Date(utcMillis(year, month - 1, day));
 }
 
 export function formatPeriodRangeLabel(filters: PeriodFilters): string {
