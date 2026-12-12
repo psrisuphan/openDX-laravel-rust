@@ -37,7 +37,7 @@ export default function Settings({ timezone }: Props) {
         form.put('/settings/timezone', { preserveScroll: true });
     }
 
-    function useDeviceTimezone() {
+    function applyDeviceTimezone() {
         if (deviceTimezone) {
             form.setData('timezone', matchingTimezoneOption(timezoneOptions, deviceTimezone));
         }
@@ -113,7 +113,7 @@ export default function Settings({ timezone }: Props) {
                                     type="button"
                                     className="btn"
                                     disabled={form.processing || sameTimezone(form.data.timezone, deviceTimezone)}
-                                    onClick={useDeviceTimezone}
+                                    onClick={applyDeviceTimezone}
                                 >
                                     {t('settings.timezone.useDevice', { timezone: deviceTimezone })}
                                 </button>

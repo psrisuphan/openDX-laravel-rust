@@ -14,8 +14,6 @@ const HEIC_MIME_TYPES = new Set(['image/heic', 'image/heif']);
 const HEIC_EXTENSIONS = new Set(['heic', 'heif']);
 
 /** Shown when the server rejects the request body before validation (HTTP 413 from LimitUploads). */
-export const UPLOAD_TOO_LARGE_MESSAGE = 'Attachment must not exceed 2 MB.';
-
 export function uploadTooLargeMessage(locale: Locale): string {
     return translate(locale, 'validation.attachment.tooLarge');
 }
@@ -300,8 +298,7 @@ export function useAttachmentField({
     const [selectedMeta, setSelectedMeta] = useState<{ width: number; height: number; size: number } | null>(null);
     const [compressing, setCompressing] = useState(false);
     const [clientErrorKey, setClientErrorKey] = useState<MessageKey | null>(null);
-    const [clientErrorFallback, setClientErrorFallback] = useState<string | null>(null);
-    const clientError = clientErrorKey ? t(clientErrorKey) : clientErrorFallback;
+    const clientError = clientErrorKey ? t(clientErrorKey) : null;
 
     useEffect(() => {
         return () => {
@@ -339,7 +336,6 @@ export function useAttachmentField({
         onClearServerError();
 
         setClientErrorKey(null);
-        setClientErrorFallback(null);
         setCompressing(true);
         try {
             const prepared = await prepareAttachmentImage(file, locale);
@@ -358,16 +354,9 @@ export function useAttachmentField({
             replacePreview(null);
             setSelectedMeta(null);
             onSelectFile(null);
-            if (error instanceof AttachmentValidationError) {
-                setClientErrorKey(error.messageKey);
-                setClientErrorFallback(null);
-            } else if (error instanceof Error && error.message) {
-                setClientErrorKey(null);
-                setClientErrorFallback(error.message);
-            } else {
-                setClientErrorKey('validation.attachment.processFailed');
-                setClientErrorFallback(null);
-            }
+            setClientErrorKey(
+                error instanceof AttachmentValidationError ? error.messageKey : 'validation.attachment.processFailed',
+            );
         } finally {
             if (selectionIdRef.current === selectionId) {
                 setCompressing(false);
@@ -380,15 +369,10 @@ export function useAttachmentField({
         void handleFilePicked(picked);
     }
 
-    function clearClientError() {
-        setClientErrorKey(null);
-        setClientErrorFallback(null);
-    }
-
     function clearSelected() {
         selectionIdRef.current += 1;
         setCompressing(false);
-        clearClientError();
+        setClientErrorKey(null);
         resetFileInput();
         replacePreview(null);
         setSelectedMeta(null);
@@ -399,7 +383,7 @@ export function useAttachmentField({
     function markRemove() {
         selectionIdRef.current += 1;
         setCompressing(false);
-        clearClientError();
+        setClientErrorKey(null);
         resetFileInput();
         replacePreview(null);
         setSelectedMeta(null);
@@ -414,7 +398,7 @@ export function useAttachmentField({
     }
 
     function dismissClientError() {
-        clearClientError();
+        setClientErrorKey(null);
         resetFileInput();
     }
 
