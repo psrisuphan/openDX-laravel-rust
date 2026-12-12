@@ -1,6 +1,6 @@
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
-import { categoryLabel, type Category, type DefaultCategory } from '../categories';
+import { categoryLabel, selectableCategories, type Category, type DefaultCategory } from '../categories';
 import { FieldError } from '../components/FormControls';
 import { Workspace } from '../components/Workspace';
 import { buildTransactionFormState, buildTransactionPayload, type TransactionDetail } from '../transactions';
@@ -14,8 +14,9 @@ interface Props {
 
 export default function TransactionForm({ timezone, categories, defaults, transaction }: Props) {
     const isEditing = transaction !== null;
-    const noSelectableCategories = categories.length === 0;
-    const initial = buildTransactionFormState(transaction, categories, timezone);
+    const selectable = selectableCategories(categories, transaction?.category_id ?? null);
+    const noSelectableCategories = selectable.length === 0;
+    const initial = buildTransactionFormState(transaction, selectable, timezone);
 
     const form = useForm({ ...initial, spent_at: '' });
 
@@ -96,7 +97,7 @@ export default function TransactionForm({ timezone, categories, defaults, transa
                                 onChange={(event) => form.setData('category_id', event.target.value)}
                                 required
                             >
-                                {categories.map((category) => (
+                                {selectable.map((category) => (
                                     <option key={category.id} value={category.id}>
                                         {categoryLabel(category, defaults)}
                                         {category.is_hidden ? ' (hidden)' : ''}

@@ -75,6 +75,10 @@
         @apply inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-2.5 py-0.5 text-xs font-medium dark:border-slate-700;
     }
 
+    .color-dot {
+        @apply inline-block size-2.5 shrink-0 rounded-full;
+    }
+
     .alert-banner {
         @apply rounded-md border border-amber-600 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400 dark:bg-amber-950/40 dark:text-amber-100;
     }
